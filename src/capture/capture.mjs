@@ -8,6 +8,7 @@ import { watchPage, inspectPage, issuesFor } from './checks.mjs';
 import { measurePage, measurementIssues } from '../analyze/page.mjs';
 import { runHook } from '../plugins.mjs';
 import { slug, sleep, readJson, writeJson, log } from '../util/common.mjs';
+import { forCaptureDevice } from './presets.mjs';
 
 export const screenId = (appId, name) => `${appId}/${slug(name)}`;
 
@@ -33,6 +34,7 @@ export function saveManifest(config, manifest) {
 }
 
 export async function capture(config, opts = {}) {
+  config = forCaptureDevice(config, opts.device);
   const plan = planAll(config, opts);
   const manifest = loadManifest(config);
   const devices = opts.device ? [opts.device] : null;
@@ -47,7 +49,7 @@ export async function capture(config, opts = {}) {
         routes: routes.map(({ pattern, source, router, excluded }) => ({ pattern, source, router, excluded })),
         skipped: skipped.map(({ pattern, reason }) => ({ pattern, reason })),
       }];
-      const selected = screens.filter((s) => !filter || filter.test(s.name) || filter.test(s.path ?? ''));
+      const selected = screens.filter((s) => (!opts.screen || s.id === opts.screen) && (!filter || filter.test(s.name) || filter.test(s.path ?? '')));
       for (const device of devices ?? app.devices) {
         const contexts = new Map();
         try {

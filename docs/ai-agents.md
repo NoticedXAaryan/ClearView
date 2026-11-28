@@ -12,7 +12,7 @@ Every note in Clear View is a task. Each task has:
 2. The owning agent asks for its next task and gets a **brief**: your words, the screen, the exact spot (pin or area as percentages), the screenshot path, the live URL, the route, the source file, attached images, reference links (Pinterest, Dribbble… marked as such), a style direction if you asked for one, and the exact command to hand the work back.
 3. **Codex** saves assets in `clearview-review/assets/<task-id>/` and finishes with `--output`. Clear View marks the asset task done and opens a follow-up task for **Claude Code** that lists the delivered files.
 4. **Claude Code** changes the code, recaptures the screen and finishes. Code tasks move to **review**.
-5. You check it under **Tasks → Ready to check**: **Looks good** closes it; **Not yet** reopens it with your reply.
+5. You check it under **Agent board → Ready to check**: **Looks good** closes it; **Not yet** reopens it with your reply.
 
 ## With the CLI
 

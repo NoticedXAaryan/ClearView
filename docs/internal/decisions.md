@@ -31,3 +31,7 @@ Context: the product must be usable by people with no technical background. Deci
 
 ## 010 — Private examples stay out of the public repo (2026-11-28)
 Context: the PicoBooth configuration reveals a private product's routes, domains and server layout. Decision: `examples/picobooth/` is git-ignored; public examples must be self-contained (`examples/basic`). Consequences: the PicoBooth proof run lives on the owner's machine only.
+
+## 011 — Capture-first gallery (2026-11-28)
+
+The gallery is a review workspace. Slate surfaces and a cobalt action colour give screenshots and status indicators room to stand out. Settings and help sit behind explicit controls. Capture actions stay beside the screenshot and Add note opens a keyboard-accessible dialog. The Agent board shows active work before pickup instructions. The focus-corner mark replaces the gradient placeholder.

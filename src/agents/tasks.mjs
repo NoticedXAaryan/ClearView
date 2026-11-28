@@ -11,7 +11,7 @@
 // with TASKS.md written next to it, so any tool (or person) can read it without Clear View.
 import path from 'node:path';
 import { loadReview, saveReview } from '../review/store.mjs';
-import { shortId } from '../util/common.mjs';
+import { readJson, shortId, writeJson } from '../util/common.mjs';
 
 export const DEFAULT_ROLES = {
   // Which agent owns each kind of work. Change in config: agents: { roles: { design: 'codex' } }
@@ -19,13 +19,47 @@ export const DEFAULT_ROLES = {
   agents: {
     codex: { label: 'Codex', strengths: 'images, illustrations, icons, visual assets, animation assets (Lottie/SVG), moodboards' },
     claude: { label: 'Claude Code', strengths: 'code changes, layout and styling, wiring assets into the product, tests and verification' },
+    antigravity: { label: 'Antigravity', strengths: 'browser-assisted review and implementation' },
     human: { label: 'You', strengths: 'decisions, taste, approvals' },
   },
   // Asset tasks automatically get a follow-up task for the developer agent to put the asset into the product.
   integrateAssetsWith: 'claude',
 };
 
-const KIND_WORDS = [
+const routingFile = (config) => path.join(config.review.dir, 'agents.json');
+export function rolesFor(config) {
+  const configured = config.agents ?? {};
+  const local = readJson(routingFile(config), {});
+  return {
+    ...DEFAULT_ROLES, ...configured,
+    roles: { ...DEFAULT_ROLES.roles, ...configured.roles, ...local.roles },
+    agents: { ...DEFAULT_ROLES.agents, ...configured.agents, ...local.agents },
+  };
+}
+
+export function updateAgentRouting(config, input) {
+  const settings = readJson(routingFile(config), {});
+  const current = rolesFor(config);
+  if (input.agent) {
+    const { id, label, strengths = '' } = input.agent;
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,29}$/.test(id) || ['constructor', 'prototype'].includes(id)) {
+      throw new Error('Use an agent ID with up to 30 lowercase letters, numbers or hyphens.');
+    }
+    if (Object.hasOwn(current.agents, id)) throw new Error('That agent ID is already registered.');
+    if (typeof label !== 'string' || !label.trim() || label.length > 60 || typeof strengths !== 'string' || strengths.length > 240) {
+      throw new Error('Give the agent a name of up to 60 characters and a short description.');
+    }
+    settings.agents = { ...settings.agents, [id]: { label: label.trim(), strengths: strengths.trim() } };
+  } else {
+    const { kind, owner } = input;
+    if (!Object.hasOwn(DEFAULT_ROLES.roles, kind) || !Object.hasOwn(current.agents, owner)) throw new Error('Choose a known task type and agent.');
+    settings.roles = { ...settings.roles, [kind]: owner };
+  }
+  writeJson(routingFile(config), settings);
+  return rolesFor(config);
+}
+
+export const KIND_WORDS = [
   ['asset', /\b(image|images|photo|picture|illustration|icon|icons|logo|banner|hero image|background image|artwork|graphic|asset|assets|mockup|thumbnail|avatar|sticker|svg|png|lottie)\b/i],
   ['motion', /\b(animat\w*|transition|motion|hover effect|micro-?interaction|easing|bounce|fade|slide in|parallax)\b/i],
   ['copy', /\b(wording|copy|text says|typo|spelling|rename|label|headline|microcopy|translate)\b/i],
@@ -36,9 +70,11 @@ const KIND_WORDS = [
 /** Infer kind and owner from the note text, tags (#asset) and mentions (@codex, @claude). */
 export function routeNote(text, { kind, owner } = {}, roles = DEFAULT_ROLES) {
   const tag = text.match(/#(fix|design|asset|motion|copy|idea)\b/i)?.[1]?.toLowerCase();
-  let k = kind ?? tag ?? KIND_WORDS.find(([, re]) => re.test(text))?.[0] ?? 'fix';
-  const mention = text.match(/@(codex|claude|human|me)\b/i)?.[1]?.toLowerCase();
-  const o = owner ?? (mention === 'me' ? 'human' : mention) ?? roles.roles[k] ?? 'claude';
+  const k = kind ?? tag ?? KIND_WORDS.find(([, re]) => re.test(text))?.[0] ?? 'fix';
+  const roster = roles.agents ?? DEFAULT_ROLES.agents;
+  const mention = [...text.matchAll(/(?:^|\s)@([a-z][a-z0-9-]*)\b/gi)].map((m) => m[1].toLowerCase())
+    .find((id) => id === 'me' || Object.hasOwn(roster, id));
+  const o = owner ?? (mention === 'me' ? 'human' : mention) ?? roles.roles?.[k] ?? DEFAULT_ROLES.roles[k] ?? 'claude';
   return { kind: k, owner: o };
 }
 
@@ -143,7 +179,7 @@ export function assignTask(dir, id, owner, meta = {}) {
 
 /** The prompt an agent receives for one task: everything it needs, nothing it has to go and find. */
 export function taskBrief(c, { config, manifest, index }) {
-  const roles = config.agents ?? DEFAULT_ROLES;
+  const roles = rolesFor(config);
   const screen = manifest.screens.find((s) => s.id === c.screen);
   const flow = c.flow ? manifest.flows?.find((f) => f.id === c.flow) : null;
   const step = flow?.steps?.find((s) => s.n === c.step);

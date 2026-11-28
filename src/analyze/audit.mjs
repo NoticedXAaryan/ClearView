@@ -24,6 +24,10 @@ const SECRET_RULES = [
 ];
 const PLACEHOLDER = /example|changeme|change-me|placeholder|your[_-]|xxxx|\*\*\*|<[^>]+>|\$\{|process\.env|dummy|sample|test[_-]?only|local[_-]?only|fake|redacted|not[_-]?a[_-]?secret/i;
 
+const LOW_CONFIDENCE = new Set(['Hard-coded secret', 'Database URL with password']);
+const NON_RUNTIME = /(^|\/)(tests?|__tests__|e2e|fixtures?|examples?|evidence|docs)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.(example|sample|template)$|\.example\./i;
+/** Secret-looking: not just lowercase words and dashes, and mixes at least two of upper, lower, digits, symbols. */
+export const looksSecret = (v) => !/^[a-z]+(?:[-_][a-z]+)*$/.test(v) && [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(v)).length >= 2;
 const mask = (s) => (s.length <= 8 ? '••••' : `${s.slice(0, 4)}••••${s.slice(-2)}`);
 
 export function scanSecrets(root, { maxFiles = 20000 } = {}) {
@@ -46,7 +50,9 @@ export function scanSecrets(root, { maxFiles = 20000 } = {}) {
         if (!m) continue;
         const value = m[1] && rule === 'Hard-coded secret' ? m[1] : m[0];
         if (PLACEHOLDER.test(line) || PLACEHOLDER.test(value)) continue;
-        if (/\.(test|spec)\.|__tests__|fixtures?\//.test(rel) && rule === 'Hard-coded secret') continue;
+        // Low-confidence rules: skip tests, examples and archived evidence, and values that read like words or ids.
+        if (LOW_CONFIDENCE.has(rule) && NON_RUNTIME.test(rel)) continue;
+        if (rule === 'Hard-coded secret' && !looksSecret(value)) continue;
         findings.push({ file: rel, line: i + 1, rule, preview: mask(value) });
         break;
       }

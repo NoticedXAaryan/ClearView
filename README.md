@@ -28,7 +28,7 @@ npm install -g github:NoticedXAaryan/ClearView
 clearview up
 ```
 
-The gallery opens at http://localhost:6450. Click any screenshot to leave a note. Notes are saved in `clearview-review/` in your project, so they travel with your code.
+The gallery opens at http://localhost:6450. Use **Add note** for page feedback or click a screenshot to pin a note. Follow progress in **Agent board**. Notes are saved in `clearview-review/` in your project, so they travel with your code.
 
 **Using an AI agent to set it up?** Tell it: *"Set up Clear View in this project: run `npx clear-view setup --agents`, start the app, then run `npx clear-view up --no-serve` and summarise `.clearview/HEALTH.md`."* The `--agents` flag adds a short Clear View section to your `AGENTS.md` and `CLAUDE.md` so every agent knows how to use it.
 
@@ -60,7 +60,7 @@ The gallery opens at http://localhost:6450. Click any screenshot to leave a note
  Claude Code: clearview tasks next --agent claude → puts it in the page, recaptures → tasks done <id>
         │
         ▼
- you: Tasks → "Ready to check" → Looks good, or Not yet + a reply
+ you: Agent board → "Ready to check" → Looks good, or Not yet + a reply
 ```
 
 Both agents can also connect over MCP and call tools such as `clearview_next_task` directly. See [docs/ai-agents.md](docs/ai-agents.md).

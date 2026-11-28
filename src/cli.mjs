@@ -12,7 +12,9 @@ import { buildMap } from './map/index.mjs';
 import { computeCoverage, coverageMarkdown } from './coverage.mjs';
 import { exportImages, exportPdf, exportOpenDesign } from './export/index.mjs';
 import { loadReview, addComment, updateComment, importComments, saveReview } from './review/store.mjs';
-import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, DEFAULT_ROLES } from './agents/tasks.mjs';
+import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, rolesFor } from './agents/tasks.mjs';
+import { CONNECTORS, connectionSnippet, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from './agents/integrations.mjs';
+import { DEVICE_PRESETS } from './capture/presets.mjs';
 import { runMcp } from './agents/mcp.mjs';
 import { audit, plainSummary } from './analyze/audit.mjs';
 import { stress } from './analyze/stress.mjs';
@@ -69,10 +71,7 @@ function opts(argv) {
   });
 }
 
-export function rolesFor(config) {
-  const a = config.agents ?? {};
-  return { ...DEFAULT_ROLES, ...a, roles: { ...DEFAULT_ROLES.roles, ...(a.roles ?? {}) }, agents: { ...DEFAULT_ROLES.agents, ...(a.agents ?? {}) } };
-}
+export { rolesFor };
 const meta = (config) => ({ manifest: loadManifest(config), roles: rolesFor(config), galleryRel: toPosix(path.relative(config.review.dir, config.outDir)) || '.' });
 
 async function up(config, o) {
@@ -104,6 +103,22 @@ async function serveCmd(config, o) {
 export async function main(argv = process.argv.slice(2)) {
   const { values: o, positionals: [cmd, sub, ...rest] } = opts(argv);
   if (cmd === 'help' || o.help) { console.log(HELP); return 0; }
+  if (cmd === 'devices') {
+    if (o.json) console.log(JSON.stringify(DEVICE_PRESETS, null, 2));
+    else for (const [id, d] of Object.entries(DEVICE_PRESETS)) console.log(`${id.padEnd(17)} ${d.label}  ${d.viewport.width} × ${d.viewport.height}`);
+    return 0;
+  }
+  if (cmd === 'references') {
+    const query = [sub, ...rest].filter(Boolean).join(' ').trim();
+    if (!query) { console.error('Add a search query, for example clearview references "mobile checkout button".'); return 2; }
+    const sources = REFERENCE_SOURCES.map((source) => ({ ...source, url: source.url.replace('{query}', encodeURIComponent(query)) }));
+    if (o.json) console.log(JSON.stringify({ query, sources, guidance: RESEARCH_GUIDANCE }, null, 2));
+    else {
+      for (const { name, url } of sources) console.log(`${name}  ${url}`);
+      console.log(`\nResearch "${query}": ${RESEARCH_GUIDANCE}`);
+    }
+    return 0;
+  }
   if (cmd === 'setup' || cmd === 'init' || (!cmd && !o.config && !findConfig())) {
     const r = setup(process.cwd(), { agents: o.agents, force: o.force });
     console.log(r.created ? `Wrote ${path.basename(r.file)} with ${r.apps.length} app(s): ${r.apps.map((a) => `${a.name} (:${a.port})`).join(', ') || 'none found, edit the file'}.` : `${path.basename(r.file)} already exists (use --force to rewrite).`);
@@ -115,6 +130,12 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const config = await loadConfig(o.config);
   switch (cmd ?? 'up') {
+    case 'connect': {
+      const client = CONNECTORS.find(({ id }) => id === (sub ?? 'mcp'));
+      if (!client) { console.error('Choose codex, claude, antigravity, cursor or mcp.'); return 2; }
+      console.log(connectionSnippet(client.id, config.file));
+      return 0;
+    }
     case 'up': return up(config, o);
     case 'doctor': return doctor(config);
     case 'discover': {
@@ -182,7 +203,7 @@ function tasksCmd(config, sub, rest, o) {
       return 0;
     }
     case 'next': {
-      if (!o.agent) { console.error('Pass --agent codex or --agent claude'); return 2; }
+      if (!o.agent) { console.error('Pass --agent followed by an agent ID.'); return 2; }
       const t = nextTask(dir, o.agent, m);
       if (!t) { console.log(`Nothing waiting for ${o.agent}.`); return 0; }
       startTask(dir, t.id, o.agent, m);

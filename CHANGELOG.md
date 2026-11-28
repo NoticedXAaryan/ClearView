@@ -4,6 +4,18 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Fixed
+- Secret scan: fewer false positives (skips tests, examples and archived evidence for low-confidence rules; ignores word-like values such as `autocomplete` tokens).
+- Gallery build finds the Mermaid file even with unusual package layouts.
+
+## [0.1.1] - 2026-11-28
+
+### Changed
+
+- Redesigned the local gallery with a new Clear View mark, a slate and cobalt palette, and a dedicated toolbar for each capture.
+- Added a keyboard-accessible page-level note action and a note dialog with optional settings. Screenshot pins and area notes use the same dialog.
+- Put tasks first on the Agent board, with full note text and agent setup available on demand.
+
 ## [0.1.0] - 2026-11-28
 
 First public version.

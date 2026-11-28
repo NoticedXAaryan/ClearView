@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { loadManifest } from '../capture/capture.mjs';
 import { writeCoverage } from '../coverage.mjs';
 import { loadReview } from '../review/store.mjs';
-import { ensureTask, DEFAULT_ROLES } from '../agents/tasks.mjs';
+import { ensureTask, KIND_WORDS, rolesFor } from '../agents/tasks.mjs';
+import { CONNECTORS, connectionSnippet, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from '../agents/integrations.mjs';
+import { DEVICE_PRESETS } from '../capture/presets.mjs';
 import { uiMap, uiMapMermaid, writeAgentIndex } from '../analyze/uimap.mjs';
 import { EXPLAIN, SCORE_HELP } from '../explain.mjs';
 import { escapeHtml, inlineJson, readJson, toPosix, writeText } from '../util/common.mjs';
@@ -16,8 +18,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
 export function mermaidAsset() {
-  const pkg = require.resolve('mermaid/package.json');
-  return path.join(path.dirname(pkg), 'dist', 'mermaid.min.js');
+  try {
+    return path.join(path.dirname(require.resolve('mermaid/package.json')), 'dist', 'mermaid.min.js');
+  } catch {
+    // Fallback: walk up from this file looking for node_modules/mermaid (helps with unusual installs).
+    for (let dir = here; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+      const candidate = path.join(dir, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js');
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    throw new Error('Could not find the mermaid package. Reinstall Clear View (npm install clear-view).');
+  }
 }
 
 export function buildGallery(config) {
@@ -25,7 +35,7 @@ export function buildGallery(config) {
   const coverage = writeCoverage(config, manifest);
   const map = readJson(path.join(config.outDir, 'map', 'map.json'), null);
   const review = loadReview(config.review.dir);
-  const roles = { ...DEFAULT_ROLES, ...(config.agents ?? {}), roles: { ...DEFAULT_ROLES.roles, ...(config.agents?.roles ?? {}) }, agents: { ...DEFAULT_ROLES.agents, ...(config.agents?.agents ?? {}) } };
+  const roles = rolesFor(config);
   review.comments.forEach((c) => ensureTask(c, roles));
   const health = readJson(path.join(config.outDir, 'health.json'), null);
   const ui = uiMap(manifest).map((a) => ({ ...a, mermaid: uiMapMermaid(a) }));
@@ -41,11 +51,15 @@ export function buildGallery(config) {
     if (!fs.existsSync(dest) || fs.statSync(dest).size !== fs.statSync(src).size) fs.copyFileSync(src, dest);
   }
   const usedDevices = new Set(manifest.screens.flatMap((s) => Object.keys(s.shots ?? {})));
-  const devices = Object.keys(config.devices).filter((d) => usedDevices.has(d));
+  const devices = [...new Set([...Object.keys(config.devices), ...usedDevices])];
+  const deviceInfo = Object.fromEntries(Object.entries({ ...DEVICE_PRESETS, ...config.devices }).map(([id, device]) => [
+    id, { label: device.label, viewport: device.viewport, category: device.category ?? (device.isMobile ? 'Phone' : 'Computer') },
+  ]));
   const data = {
     project: config.name,
     generatedAt: new Date().toISOString(),
-    devices: devices.length ? devices : Object.keys(config.devices),
+    devices,
+    deviceInfo,
     appOrder: config.apps.map((a) => a.id),
     manifest,
     coverage,
@@ -57,6 +71,9 @@ export function buildGallery(config) {
     scoreHelp: SCORE_HELP,
     agents: roles.agents,
     roleMap: roles.roles,
+    noteRules: KIND_WORDS.map(([kind, pattern]) => [kind, pattern.source]),
+    connectors: CONNECTORS.map((connector) => ({ ...connector, snippet: connectionSnippet(connector.id) })),
+    research: { sources: REFERENCE_SOURCES, guidance: RESEARCH_GUIDANCE },
     author: config.review.author,
     reviewPath: toPosix(path.relative(config.root, config.review.dir)) || '.',
     reviewRel: toPosix(path.relative(config.outDir, config.review.dir)) || '.',
@@ -67,7 +84,7 @@ export function buildGallery(config) {
 <title>${escapeHtml(config.name)} · Clear View</title>
 <link rel="stylesheet" href="assets/app.css">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-<script>try{const t=localStorage.getItem("clearview:theme");if(t&&t!=="system")document.documentElement.dataset.theme=t}catch{}</script>
+<script>try{const t=JSON.parse(localStorage.getItem("clearview:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>
 </head><body>
 <div id="app" class="app"><p class="loading">Loading…</p></div>
 <noscript>This gallery needs JavaScript.</noscript>

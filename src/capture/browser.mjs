@@ -23,9 +23,9 @@ export async function launch(config) {
 export function contextOptions(config, deviceName, extra = {}) {
   const d = config.devices[deviceName];
   if (!d) throw new Error(`Unknown device "${deviceName}". Known: ${Object.keys(config.devices).join(', ')}`);
-  const { viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, colorScheme, locale, timezoneId } = d;
+  const { viewport, screen, deviceScaleFactor, isMobile, hasTouch, userAgent, colorScheme, locale, timezoneId } = d;
   return {
-    viewport, deviceScaleFactor, isMobile, hasTouch, userAgent,
+    viewport, screen, deviceScaleFactor, isMobile, hasTouch, userAgent,
     colorScheme: colorScheme ?? config.capture.colorScheme,
     locale: locale ?? config.capture.locale,
     timezoneId: timezoneId ?? config.capture.timezoneId,

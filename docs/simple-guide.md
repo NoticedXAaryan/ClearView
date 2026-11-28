@@ -14,7 +14,7 @@ When Clear View opens in your browser, the menu on the left has five parts:
 - **Journeys** — short recordings of someone using the product step by step, like signing up. You can watch the video and see each step as a picture.
 - **Health** — a score out of 100 and a short summary in everyday language: what works, what is slow, what does not fit on phones, and anything risky.
 - **Map** — drawings of how the pages connect, and how the system behind the product is put together.
-- **Tasks** — every note you have left, and who is working on it.
+- **Agent board** — every note you have left, and who is working on it.
 
 ## Leaving a note
 
@@ -30,7 +30,7 @@ That is it. You never have to fill in forms or choose priorities.
 
 - **Codex** (an AI assistant) makes pictures, icons, illustrations and animations.
 - **Claude Code** (another AI assistant) changes the product itself: layout, colours, text and behaviour, and puts Codex's pictures in place.
-- **You** check the result. Finished work shows up under **Tasks → Ready to check** with a fresh picture. Press **Looks good**, or **Not yet** and say what still needs to change.
+- **You** check the result. Finished work shows up under **Agent board → Ready to check** with a fresh picture. Press **Looks good**, or **Not yet** and say what still needs to change.
 
 ## Words you may see
 

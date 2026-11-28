@@ -89,7 +89,7 @@ export function updateComment(dir, id, patch, meta = {}) {
   if (patch.kind) c.kind = validateComment({ ...c, kind: patch.kind }).kind ?? c.kind;
   if (patch.owner) c.owner = String(patch.owner).toLowerCase().slice(0, 30);
   if (patch.status === 'resolved') c.state = 'done';
-  if (patch.status === 'open' && c.state === 'done') c.state = 'todo';
+  if (patch.status === 'open' && ['done', 'review'].includes(c.state)) c.state = 'todo';
   if (patch.reply) c.replies.push({ author: patch.author ?? null, text: String(patch.reply).slice(0, 10000), at: new Date().toISOString() });
   c.updatedAt = new Date().toISOString();
   saveReview(dir, data, meta);

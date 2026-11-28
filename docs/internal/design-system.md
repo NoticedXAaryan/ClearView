@@ -1,37 +1,18 @@
 # Gallery design system
 
-Everything lives in `src/gallery/client/app.css` (tokens and components) and `app.js` (markup via the `h()` helper).
+The gallery uses plain browser CSS and JavaScript in `src/gallery/client/`. The primary job is to inspect a capture and leave feedback. The navigation rail, capture workspace and notes each have a distinct surface.
 
-## Principles
+## Colour and typography
 
-1. **Calm first.** Neutral surfaces; colour is reserved for meaning (status, owner) and for the brand gradient in a few places.
-2. **One way to do each thing.** Navigation lives in the sidebar; page actions in the top bar; preferences in the settings menu. Nothing important hides behind hover.
-3. **Point, don't fill in.** Notes need only text. Type and owner are guessed and editable in one tap. No severity, no required fields.
-4. **Plain words by default.** Simple mode is on; technical detail (paths, timings, rule ids, commands) appears only when it is off.
-5. **Both themes are first-class.** Light, Dark and Auto (follows the OS). The choice lives in the settings menu and persists in `localStorage` (`clearview:theme`); an inline script in `index.html` applies it before first paint.
+- The rail uses deep navy with light text. Light mode uses a slate canvas and white panels. Dark mode uses layered slate surfaces.
+- Cobalt marks primary actions and selected controls. Clay identifies screenshot annotations. Health and task states use labels alongside colour.
+- System sans serif carries page titles and controls. Monospace is reserved for paths, commands and measurements.
+- The Clear View mark uses opposing focus corners and a single reference point. The same mark appears on the rail and in the favicon.
 
-## Tokens
+## Layout and interaction
 
-Neutral: `--bg`, `--panel`, `--panel-2`, `--canvas`, `--ink`, `--ink-2`, `--muted`, `--line`, `--line-2`. Status: `--ok`, `--warn`, `--bad`, `--info` with `-soft` backgrounds. Owners: `--codex` (violet), `--claude` (amber), `--human` (teal). Pins: `--pin` (rose). Brand: `--grad` (violet → purple → teal), `--grad-soft`, `--mesh` (three soft radial glows behind screenshots and pages). Radii `--r` 14 px, `--r-sm` 10 px. Shadows `--shadow-sm`, `--shadow`, `--shadow-lg`.
-
-Dark values are defined twice: under `prefers-color-scheme: dark` (when not forced light) and under `[data-theme="dark"]`. Change both together.
-
-## Where the gradient is allowed
-
-Brand name in the sidebar, logo tile glow, primary buttons, the active navigation item and page (soft), the health hero card, step numbers on the Tasks page, empty-state badges, the selected note type. Not on text blocks, tables or status colours.
-
-## Components
-
-Sidebar (brand, nav with counts, search, filters, page list, footer with help, mode label and settings), top bar (sticky, frosted), segmented control (`.seg`), buttons (`.btn`, `.primary`, `.ghost`, `.icon`, `.sm`), tags (`.tag` + tone), notes (`.note`), owner chip (`.who`), kind and state chips, composer, cards, score tiles, health ring, problem rows, board columns and task cards (thumbnail crops the screenshot around the pin), diagrams with zoom controls, overlay sheet, toast.
-
-## Motion
-
-Short (120–200 ms) fades and lifts on screenshots, the composer, the settings menu and task cards, all inside `prefers-reduced-motion: no-preference`.
-
-## Copy
-
-Sentence case. Verbs on buttons ("Save note", "Looks good", "Not yet"). No jargon in Simple mode; every finding title comes from `src/explain.mjs`.
-
-## References
-
-Patterns follow widely used product UIs and popular dashboard work on Dribbble and Pinterest boards: frosted sticky headers, soft mesh gradients, segmented controls, kanban boards with image thumbnails, score rings. They are general conventions, not copies of any specific design.
+- The sidebar holds navigation and a search and filter section for captured pages. On narrow screens it opens from the navigation button and closes with Escape or the backdrop.
+- Page actions sit beside the heading. Capture controls sit next to the screenshot. Page notes sit alongside the capture when there is room and underneath it on narrower screens.
+- Add note works from the keyboard and the screenshot accepts points and areas. Both paths use the same dialog. Optional settings sit behind a disclosure.
+- Agent board starts with the four task states and keeps pickup commands under a disclosure.
+- Respect visible focus, explicit theme overrides and reduced-motion preferences. Theme is applied before the first paint and persists in `localStorage`.

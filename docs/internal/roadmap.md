@@ -1,7 +1,10 @@
 # Roadmap
 
 ## Next
-- Brand: logo, icon set and social preview from `docs/brand.md` (owner to provide artwork).
+- Brand: extend the gallery's focus mark into a full icon set and social preview.
+- Agent connections: add first-class Antigravity setup and a configurable way to connect any compatible AI agent. Reuse task briefs, assignment and review across Codex, Claude Code and custom agents.
+- Reference discovery: accept requests like “pull references for this button” in the context of a screen or selection. Start with permitted Pinterest, Dribbble, Behance and other design sources, and support expanding to 50 sources where access and quality justify it.
+- Reference quality: return a short, deduplicated list with source links and why each pattern fits the request. Suggest concrete component changes with accessibility and design-system considerations. Keep changes behind the existing human review flow.
 - Visual diff: compare a screen with its previous capture and show what changed on the "Ready to check" card.
 - More route discovery: Remix/React Router v7 file routes, SvelteKit, Nuxt, Astro, Angular.
 - Interactive states: capture hover/open-menu/modal states declared in config.

@@ -7,13 +7,13 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { loadManifest } from '../capture/capture.mjs';
 import { loadReview, addComment, updateComment } from '../review/store.mjs';
-import { listTasks, nextTask, startTask, completeTask, taskBrief, DEFAULT_ROLES } from './tasks.mjs';
+import { listTasks, nextTask, startTask, completeTask, taskBrief, rolesFor } from './tasks.mjs';
 import { readJson, toPosix } from '../util/common.mjs';
 
 const PROTOCOL = '2025-06-18';
 
 export function mcpTools(config) {
-  const meta = () => ({ manifest: loadManifest(config), roles: config.agents ?? DEFAULT_ROLES, galleryRel: toPosix(path.relative(config.review.dir, config.outDir)) || '.' });
+  const meta = () => ({ manifest: loadManifest(config), roles: rolesFor(config), galleryRel: toPosix(path.relative(config.review.dir, config.outDir)) || '.' });
   const index = () => readJson(path.join(config.outDir, 'index.json'), null);
   const text = (value) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
   const s = (props, required = []) => ({ type: 'object', properties: props, required });
@@ -23,7 +23,7 @@ export function mcpTools(config) {
       inputSchema: s({}),
       run: () => {
         const m = loadManifest(config); const h = readJson(path.join(config.outDir, 'health.json'), null);
-        const tasks = listTasks(config.review.dir, { roles: config.agents });
+        const tasks = listTasks(config.review.dir, { roles: rolesFor(config) });
         const open = (o) => tasks.filter((t) => t.owner === o && t.state !== 'done').length;
         return text({ project: config.name, apps: config.apps.map((a) => ({ id: a.id, name: a.name, baseUrl: a.baseUrl })), screens: m.screens.length, flows: m.flows?.length ?? 0,
           health: h ? { overall: h.overall, scores: h.scores } : 'run `clearview audit`', openTasks: { codex: open('codex'), claude: open('claude'), human: open('human') },
@@ -49,13 +49,13 @@ export function mcpTools(config) {
       },
     },
     clearview_list_tasks: {
-      description: 'List tasks, optionally for one agent ("codex", "claude", "human") and state ("todo", "doing", "review", "done").',
+      description: 'List tasks, optionally for a registered agent ID and state ("todo", "doing", "review", "done").',
       inputSchema: s({ agent: { type: 'string' }, state: { type: 'string' } }),
-      run: ({ agent, state } = {}) => text(listTasks(config.review.dir, { agent, state, roles: config.agents }).map((t) => ({ id: t.id, owner: t.owner, kind: t.kind, state: t.state, blockedBy: t.blockedBy ?? null, screen: t.screen ?? t.flow, text: t.text.slice(0, 200) }))),
+      run: ({ agent, state } = {}) => text(listTasks(config.review.dir, { agent, state, roles: rolesFor(config) }).map((t) => ({ id: t.id, owner: t.owner, kind: t.kind, state: t.state, blockedBy: t.blockedBy ?? null, screen: t.screen ?? t.flow, text: t.text.slice(0, 200) }))),
     },
     clearview_next_task: {
       description: 'Get the next task for an agent with a complete brief, and mark it as started. Returns null when nothing is waiting.',
-      inputSchema: s({ agent: { type: 'string', description: '"codex" or "claude"' } }, ['agent']),
+      inputSchema: s({ agent: { type: 'string', description: 'Registered agent ID, for example codex, claude or antigravity' } }, ['agent']),
       run: ({ agent }) => {
         const t = nextTask(config.review.dir, agent, meta());
         if (!t) return text(`Nothing waiting for ${agent}.`);
@@ -106,7 +106,7 @@ export async function runMcp(config, { input = process.stdin, output = process.s
     const reply = (result) => id !== undefined && send({ jsonrpc: '2.0', id, result });
     const fail = (code, message) => id !== undefined && send({ jsonrpc: '2.0', id, error: { code, message } });
     try {
-      if (method === 'initialize') reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'clearview', version: '0.1.0' }, instructions: 'Clear View: screens, findings and review tasks for this project. Start with clearview_overview; agents get work with clearview_next_task and finish with clearview_complete_task.' });
+      if (method === 'initialize') reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'clearview', version: '0.1.1' }, instructions: 'Clear View: screens, findings and review tasks for this project. Start with clearview_overview; agents get work with clearview_next_task and finish with clearview_complete_task.' });
       else if (method === 'notifications/initialized' || method?.startsWith('notifications/')) { /* no response */ }
       else if (method === 'ping') reply({});
       else if (method === 'tools/list') reply({ tools: Object.entries(tools).map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema })) });

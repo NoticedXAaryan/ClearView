@@ -21,6 +21,7 @@
   };
   // Simple line icons drawn for Clear View (24px grid, stroke-based).
   const ICONS = {
+    plus: 'M12 5v14 M5 12h14', close: 'M6 6l12 12 M18 6L6 18', note: 'M5 4h14v12h-9l-5 4z M8 8h8 M8 12h5',
     pages: 'M4 5h16v14H4z M4 9h16', flows: 'M5 12h10 M11 6l6 6-6 6 M19 5v14', health: 'M3 12h4l3-7 4 14 3-7h4', map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z M9 4v14 M15 6v14',
     tasks: 'M4 6h16 M4 12h10 M4 18h7 M17 15l2 2 3-4', search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20 20l-4-4', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z M12 1v2 M12 21v2 M4.2 4.2l1.4 1.4 M18.4 18.4l1.4 1.4 M1 12h2 M21 12h2 M4.2 19.8l1.4-1.4 M18.4 5.6l1.4-1.4',
     moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z', auto: 'M12 3a9 9 0 1 0 0 18V3z M12 3a9 9 0 0 1 0 18', left: 'M15 18l-6-6 6-6', right: 'M9 18l6-6-6-6', ext: 'M14 4h6v6 M20 4l-9 9 M18 14v6H4V6h6',
@@ -40,6 +41,7 @@
   const S = { settings: false, view: 'pages', index: 0, device: devices[0], flow: 0, step: 0, q: '', filter: 'all', active: null, simple: store.get('simple', true), theme: store.get('theme', 'system'), mapTab: 'ui', menu: false, explain: null, db: {} };
   const R = { comments: [], online: false, author: store.get('author', D.author || '') };
   const LS = `review:${D.project}`;
+  const mobile = matchMedia('(max-width: 820px)');
 
   async function loadReview() {
     try {
@@ -93,7 +95,7 @@
   const guessKind = (t) => (t.match(/#(fix|design|asset|motion|copy|idea)\b/i)?.[1]?.toLowerCase()) ?? KIND_RE.find(([, re]) => re.test(t))?.[0] ?? 'fix';
   const ownerFor = (kind, t = '') => (t.match(/@(codex|claude)\b/i)?.[1]?.toLowerCase()) ?? D.roleMap?.[kind] ?? 'claude';
   const AGENT = (o) => ({ codex: ['Codex', 'C'], claude: ['Claude Code', 'CC'], human: ['You', 'Y'] }[o] ?? [o, (o ?? '?')[0].toUpperCase()]);
-  const who = (o, attrs = {}) => h(attrs.onclick ? 'button' : 'span', { class: `who ${o}`, title: D.agents?.[o]?.strengths ?? '', ...attrs }, h('i', {}, AGENT(o)[1]), AGENT(o)[0]);
+  const who = (o, attrs = {}) => h(attrs.onclick ? 'button' : 'span', { class: `who ${o}`, title: D.agents?.[o]?.strengths ?? '', ...attrs }, h('i', { 'aria-hidden': 'true' }, AGENT(o)[1]), AGENT(o)[0]);
   const refKind = (u) => { try { const host = new URL(u).hostname.replace(/^www\./, ''); return /pinterest\.|^pin\.it$/.test(host) ? 'Pinterest' : /dribbble/.test(host) ? 'Dribbble' : /behance/.test(host) ? 'Behance' : /figma/.test(host) ? 'Figma' : /mobbin/.test(host) ? 'Mobbin' : host; } catch { return 'link'; } };
   const kindLabel = (k) => (KINDS.find(([id]) => id === k) ?? [k, k])[1];
   const stateOf = (c) => c.state ?? (c.status === 'resolved' ? 'done' : 'todo');
@@ -126,70 +128,108 @@
   // ---------- shell ----------
   function render() {
     const app = document.getElementById('app');
+    const focus = document.activeElement?.dataset.focus;
     app.className = 'app' + (S.menu ? ' menu-open' : '');
-    app.replaceChildren(sidebar(), h('div', { class: 'main' }, ...({ pages: viewPages, flows: viewFlows, health: viewHealth, map: viewMap, tasks: viewTasks }[S.view])()));
+    app.replaceChildren(sidebar(), ...(S.menu && mobile.matches ? [h('div', { class: 'scrim', 'aria-hidden': 'true', onclick: closeNavigation })] : []),
+      h('main', { class: 'main', inert: S.menu && mobile.matches }, ...({ pages: viewPages, flows: viewFlows, health: viewHealth, map: viewMap, tasks: viewTasks }[S.view])()));
+    app.querySelector('.main h1').tabIndex = -1;
+    if (focus) app.querySelector(`[data-focus="${focus}"]`)?.focus({ preventScroll: true });
     writeHash();
   }
   function sidebar() {
-    const nav = [['pages', 'Pages', screens.length], ['flows', 'Journeys', M.flows?.length || 0], ['health', 'Health', D.health ? D.health.overall : ''], ['map', 'Map', ''], ['tasks', 'Tasks', openNotes() || '']];
-    const side = h('aside', { class: 'side', 'aria-label': 'Navigation' },
-      h('div', { class: 'brand' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('div', {}, h('b', {}, D.project), h('span', {}, 'Clear View'))),
-      h('nav', { class: 'nav' }, nav.filter(([id, , n]) => id !== 'flows' || n).map(([id, label, n]) => h('button', { 'aria-current': S.view === id ? 'page' : null, onclick: () => go({ view: id, menu: false }) }, icon(id), label, n !== '' ? h('span', { class: 'n' }, n) : null))));
+    const nav = [['pages', 'Pages'], ['flows', 'Journeys'], ['health', 'Health'], ['map', 'Map'], ['tasks', 'Agent board', openNotes()]];
+    const side = h('aside', { id: 'navigation', class: 'side', 'aria-label': 'Navigation' },
+      h('div', { class: 'brand' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('div', { class: 'brand-name' }, h('b', {}, 'Clear View'), h('span', { title: D.project }, D.project)),
+        h('button', { class: 'btn icon ghost mobile-menu', 'aria-label': 'Close navigation', onclick: closeNavigation }, icon('close'))),
+      h('nav', { class: 'nav', 'aria-label': 'Workspace' }, nav.filter(([id]) => id !== 'flows' || M.flows?.length).map(([id, label, n]) => h('button', { 'data-focus': 'nav-' + id, 'aria-current': S.view === id ? 'page' : null, onclick: () => { go({ view: id, menu: false }); if (mobile.matches) document.querySelector('.main h1')?.focus(); } }, icon(id), label, n ? h('span', { class: 'n', 'aria-label': plural(n, 'open task') }, n) : null))));
     if (S.view === 'pages') {
-      const list = visible();
       const section = h('div', { class: 'side-section' },
+        h('div', { class: 'side-label' }, 'Captured pages', h('span', {}, screens.length)),
         h('label', { class: 'search' }, icon('search'), h('span', { class: 'sr-only' }, 'Find a page'),
-          h('input', { type: 'search', placeholder: 'Find a page', value: S.q, oninput: (e) => { S.q = e.target.value; const p = e.target.selectionStart; render(); const i = document.querySelector('.search input'); i.focus(); i.setSelectionRange(p, p); } })),
-        h('div', { class: 'filters', role: 'group', 'aria-label': 'Show' }, [['all', 'All'], ['problems', 'Problems'], ['notes', 'With notes']].map(([v, l]) => h('button', { class: 'chip-btn', 'aria-pressed': String(S.filter === v), onclick: () => go({ filter: v }) }, l))));
+          h('input', { type: 'search', placeholder: 'Find a page', value: S.q, oninput: (e) => {
+            S.q = e.target.value;
+            populatePages(pages);
+          } })),
+        h('div', { class: 'filters', role: 'group', 'aria-label': 'Show' }, [['all', 'All'], ['problems', 'Issues'], ['notes', 'With notes']].map(([v, l]) => h('button', { class: 'chip-btn', 'data-focus': 'filter-' + v, 'aria-pressed': String(S.filter === v), onclick: () => go({ filter: v }) }, l))));
       const pages = h('div', { class: 'pages' });
-      for (const app of [...new Set(list.map((s) => s.app))]) {
-        const items = list.filter((s) => s.app === app);
-        pages.append(h('h3', {}, h('span', {}, app), h('span', {}, items.length)));
-        for (const s of items) {
-          const i = screens.indexOf(s); const shot = s.shots[S.device] ?? Object.values(s.shots)[0]; const n = openNotes((c) => c.screen === s.id);
-          pages.append(h('button', { 'aria-current': String(i === S.index), title: s.path ?? '', onclick: () => go({ index: i, menu: false, device: s.shots[S.device] ? S.device : Object.keys(s.shots)[0] ?? S.device }) },
-            h('span', { class: 'dot ' + (shot ? tone(shot.issues) : 'none'), title: shot ? (tone(shot.issues) === 'ok' ? 'No problems' : 'Has problems') : 'Not captured' }), h('span', { class: 'label' }, s.name), n ? h('span', { class: 'count-pill' }, n) : null));
-        }
-      }
-      if (!list.length) pages.append(h('p', { class: 'empty' }, 'No pages match.'));
+      populatePages(pages);
       section.append(pages);
       side.append(section);
     } else side.append(h('div', { class: 'grow' }));
-    const themeLabel = { light: 'Light', dark: 'Dark', system: 'Match system' }[S.theme];
     side.append(h('div', { class: 'side-foot' },
       h('button', { class: 'btn icon ghost', 'aria-label': 'Help and shortcuts', title: 'Help (?)', onclick: showHelp }, icon('help')),
       h('span', { class: 'who-am' }, S.simple ? 'Simple mode' : 'Detailed mode'),
       h('div', { class: 'settings-wrap' },
-        h('button', { class: 'btn icon ghost', 'aria-label': 'Settings', 'aria-haspopup': 'true', 'aria-expanded': String(!!S.settings), title: 'Settings', onclick: (e) => { e.stopPropagation(); go({ settings: !S.settings }); } }, icon('gear')),
+        h('button', { class: 'btn icon ghost', 'data-focus': 'settings', 'aria-label': 'Settings', 'aria-expanded': String(!!S.settings), title: 'Settings', onclick: (e) => { e.stopPropagation(); go({ settings: !S.settings }); } }, icon('gear')),
         S.settings ? h('div', { class: 'settings', role: 'dialog', 'aria-label': 'Settings', onclick: (e) => e.stopPropagation() },
-          h('div', {}, h('h4', {}, 'Appearance'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, [['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', 'auto', 'Auto']].map(([v, ic, l]) => h('button', { 'aria-pressed': String(S.theme === v), onclick: () => setTheme(v) }, icon(ic), l))), h('p', {}, `Now: ${themeLabel}. Auto follows your computer.`)),
-          h('div', {}, h('h4', {}, 'Detail'), h('button', { class: 'switch', role: 'switch', 'aria-checked': String(S.simple), onclick: () => { S.simple = !S.simple; store.set('simple', S.simple); render(); } }, 'Simple mode', h('span', { class: 'track' })), h('p', {}, S.simple ? 'Plain words, technical detail hidden.' : 'Technical detail shown: paths, timings, rule names.'))) : null)));
+          h('div', {}, h('b', { class: 'settings-label' }, 'Theme'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, [['light', 'sun', 'Light'], ['dark', 'moon', 'Dark'], ['system', 'auto', 'Auto']].map(([v, ic, l]) => h('button', { 'data-focus': 'theme-' + v, 'aria-pressed': String(S.theme === v), title: v === 'system' ? 'Match system appearance' : null, onclick: () => setTheme(v) }, icon(ic), l)))),
+          h('div', {}, h('button', { class: 'switch', 'data-focus': 'simple', role: 'switch', 'aria-checked': String(S.simple), onclick: () => { S.simple = !S.simple; store.set('simple', S.simple); render(); } }, 'Simple mode', h('span', { class: 'track' })), h('p', {}, S.simple ? 'Hides paths, timings and rule names.' : 'Shows paths, timings and rule names.'))) : null)));
     return side;
   }
-  const menuBtn = () => h('button', { class: 'btn icon mobile-menu', 'aria-label': 'Menu', onclick: () => go({ menu: !S.menu }) }, icon('menu'));
+  function populatePages(pages) {
+    const list = visible();
+    pages.replaceChildren();
+    for (const app of new Set(list.map((s) => s.app))) {
+      const items = list.filter((s) => s.app === app);
+      pages.append(h('h3', {}, app));
+      for (const s of items) {
+        const i = screens.indexOf(s);
+        const shot = s.shots[S.device] ?? Object.values(s.shots)[0];
+        const n = openNotes((c) => c.screen === s.id);
+        const status = shot ? tone(shot.issues) : 'none';
+        pages.append(h('button', { 'data-focus': 'page-' + i, 'aria-current': String(i === S.index), title: s.path ?? '', onclick: () => {
+          go({ index: i, menu: false, device: s.shots[S.device] ? S.device : Object.keys(s.shots)[0] ?? S.device });
+          if (mobile.matches) document.querySelector('.main h1')?.focus();
+        } },
+        h('span', { class: 'label' }, s.name), h('span', { class: 'sr-only' }, { ok: 'No issues', warn: 'Warnings', bad: 'Errors', none: 'No capture' }[status]),
+        n ? h('span', { class: 'count-pill' }, n) : null, h('span', { class: 'dot ' + status, 'aria-hidden': 'true' })));
+      }
+    }
+    if (!list.length) pages.append(h('p', { class: 'empty' }, 'No pages match.'));
+  }
+  function closeNavigation() {
+    go({ menu: false, settings: false });
+    document.querySelector('.bar .mobile-menu')?.focus();
+  }
+  const menuBtn = () => h('button', { class: 'btn icon mobile-menu', 'aria-label': 'Open navigation', 'aria-controls': 'navigation', 'aria-expanded': String(S.menu), onclick: () => {
+    go({ menu: true });
+    document.querySelector('.brand .mobile-menu')?.focus();
+  } }, icon('menu'));
 
   // ---------- Pages ----------
   function viewPages() {
     const s = cur();
-    if (!s) return [h('div', { class: 'bar' }, menuBtn(), h('h1', {}, 'No pages yet')), h('div', { class: 'page' }, h('div', { class: 'empty' }, h('div', { class: 'big' }, '📸'), 'Start your app and run ', h('code', {}, 'clearview up'), '.'))];
+    if (!s) return [h('div', { class: 'bar' }, menuBtn(), h('h1', {}, 'Pages')), h('div', { class: 'page' }, h('div', { class: 'empty' }, h('div', { class: 'big' }, icon('pages')), h('b', {}, 'No captures yet'), h('p', {}, 'Start your app and run ', h('code', {}, 'clearview up'), '.')))];
     const shot = s.shots[S.device];
     const devs = devices.filter((d) => s.shots[d]);
+    const target = { screen: s.id, device: S.device };
+    const count = notesFor(target).length;
+    const pageActions = screens.length > 1;
     const bar = h('div', { class: 'bar' }, menuBtn(),
-      h('h1', {}, h('span', { class: 'crumb' }, s.app, ' /'), s.name, !S.simple && s.path ? h('small', {}, s.path) : null),
+      h('div', { class: 'page-title' }, h('div', { class: 'context' }, s.app, !S.simple && s.path ? h('code', {}, s.path) : null), h('h1', {}, s.name)),
+      h('div', { class: 'bar-actions' },
+        h('a', { class: 'btn live-link', href: s.url, target: '_blank', rel: 'noreferrer' }, icon('ext'), 'Open live page'),
+        h('button', { class: 'btn primary', 'data-focus': 'add-note', onclick: () => openComposer(target, shot?.file) }, icon('plus'), 'Add note')));
+    const toolbar = h('div', { class: 'preview-toolbar' },
+      h('h2', {}, 'Capture'),
+      devs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Device' }, devs.map((d, i) => h('button', {
+        'data-focus': 'device-' + i, 'aria-pressed': String(S.device === d), title: `${cap(d)} (${devices.indexOf(d) + 1})`, onclick: () => go({ device: d }),
+      }, icon(devIcon(d)), cap(d)))) : devs.length ? h('span', { class: 'capture-device' }, icon(devIcon(S.device)), cap(S.device)) : null,
       h('span', { class: 'grow' }),
-      devs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Device' }, devs.map((d) => h('button', { 'aria-pressed': String(S.device === d), title: `${cap(d)} (${devices.indexOf(d) + 1})`, onclick: () => go({ device: d }) }, icon(devIcon(d)), cap(d)))) : null,
-      h('button', { class: 'btn icon', 'aria-label': 'Previous page', title: 'Previous (←)', onclick: () => move(-1) }, icon('left')),
-      h('button', { class: 'btn icon', 'aria-label': 'Next page', title: 'Next (→)', onclick: () => move(1) }, icon('right')),
-      h('a', { class: 'btn', href: s.url, target: '_blank', rel: 'noreferrer', title: 'Open the real page' }, icon('ext'), 'Open'));
+      count ? h('a', { class: 'btn preview-notes', href: '#page-notes', onclick: (e) => { e.preventDefault(); document.getElementById('page-notes').focus(); } }, plural(count, 'note')) : null,
+      pageActions ? h('div', { class: 'pager', role: 'group', 'aria-label': 'Browse pages' },
+        h('button', { class: 'btn icon', 'data-focus': 'prev', 'aria-label': 'Previous page', title: 'Previous (←)', onclick: () => move(-1) }, icon('left')),
+        h('button', { class: 'btn icon', 'data-focus': 'next', 'aria-label': 'Next page', title: 'Next (→)', onclick: () => move(1) }, icon('right'))) : null);
     const inner = h('div', { class: 'canvas-inner' });
     if (shot) {
-      inner.append(findingsStrip(shot));
-      if (S.explain) inner.append(explainBox(S.explain, shot));
-      if (shot.file) inner.append(shotView(shot.file, `${s.app} ${s.name} on ${S.device}`, { screen: s.id, device: S.device }, (shot.viewport?.width ?? 1000) < 700));
-      else inner.append(h('div', { class: 'empty' }, 'This page did not load, so there is no picture.'));
-      inner.append(h('div', { class: 'hint' }, 'Click the picture to point at something · drag to mark an area', !S.simple ? ` · captured ${new Date(shot.capturedAt).toLocaleString()} at ${shot.viewport?.width}×${shot.viewport?.height}` : ''));
-    } else inner.append(h('div', { class: 'empty' }, `No ${S.device} picture for this page.`));
-    return [bar, h('div', { class: 'work' }, h('div', { class: 'canvas' }, inner), notesPanel({ screen: s.id, device: S.device }))];
+      inner.append(h('div', { class: 'capture-checks' }, findingsStrip(shot),
+        S.explain ? explainBox(S.explain, shot) : null));
+      if (shot.file) {
+        if (!S.simple && shot.viewport) inner.append(h('p', { class: 'hint capture-meta' }, `${shot.viewport.width} × ${shot.viewport.height} · ${new Date(shot.capturedAt).toLocaleString()}`));
+        inner.append(shotView(shot.file, `${s.app} ${s.name} on ${S.device}`, target, (shot.viewport?.width ?? 1000) < 700));
+      } else inner.append(h('div', { class: 'empty' }, 'The page didn’t load, so there’s no screenshot.'));
+    } else inner.append(h('div', { class: 'empty' }, `No ${S.device} screenshot for this page.`));
+    return [bar, h('div', { class: 'work' }, h('section', { class: 'preview', 'aria-label': 'Capture' }, toolbar, h('div', { class: 'canvas' }, inner)), notesPanel(target, Boolean(shot?.file)))];
   }
   function findingsStrip(shot) {
     const box = h('div', { class: 'findings' });
@@ -199,7 +239,7 @@
     for (const i of shown) kinds.set(i.kind, [...(kinds.get(i.kind) ?? []), i]);
     for (const [k, list] of kinds) {
       const sev = list.some((i) => i.severity === 'error') ? 'bad' : list.some((i) => i.severity === 'warn') ? 'warn' : 'info';
-      box.append(h('button', { class: `tag ${sev}`, 'aria-expanded': String(S.explain === k), title: 'What does this mean?', onclick: () => go({ explain: S.explain === k ? null : k }) }, title(k), list.length > 1 ? ` · ${list.length}` : ''));
+      box.append(h('button', { class: `tag ${sev}`, 'data-focus': 'finding-' + (box.children.length), 'aria-expanded': String(S.explain === k), title: 'What does this mean?', onclick: () => go({ explain: S.explain === k ? null : k }) }, title(k), list.length > 1 ? ` · ${list.length}` : ''));
     }
     if (shot.perf?.lcp && !S.simple) box.append(h('span', { class: 'tag info' }, `${(shot.perf.lcp / 1000).toFixed(1)}s · ${shot.perf.kb} KB`));
     return box;
@@ -207,7 +247,7 @@
   function explainBox(kind, shot) {
     const e = X[kind] ?? { title: kind, plain: '', why: '' };
     const items = (shot.issues ?? []).filter((i) => i.kind === kind);
-    return h('div', { class: 'explain-box' }, h('h4', {}, e.title), h('p', {}, e.plain), e.why ? h('p', {}, h('b', {}, 'Why it matters: '), e.why) : null,
+    return h('div', { class: 'explain-box' }, h('h3', {}, e.title), h('p', {}, e.plain), e.why ? h('p', {}, h('b', {}, 'Why it matters: '), e.why) : null,
       h('ul', {}, items.slice(0, 8).map((i) => h('li', {}, S.simple ? i.message : h('code', {}, i.message), !S.simple && i.detail?.length ? h('div', {}, h('code', {}, i.detail.join(' · '))) : null))));
   }
 
@@ -222,50 +262,62 @@
       const px = c.box ? c.box.x : c.x, py = c.box ? c.box.y : c.y;
       wrap.append(h('button', { class: 'pin' + (done ? ' resolved' : '') + (S.active === c.id ? ' active' : ''), style: { left: px * 100 + '%', top: py * 100 + '%' }, 'aria-label': `Note ${n}: ${c.text.slice(0, 80)}`, title: c.text.slice(0, 140),
         onpointerdown: (e) => e.stopPropagation(), onpointerup: (e) => e.stopPropagation(),
-        onclick: (e) => { e.stopPropagation(); S.active = c.id; render(); document.getElementById('n-' + c.id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }, h('span'), h('b', {}, n)));
+        onclick: (e) => { e.stopPropagation(); S.active = c.id; render(); document.getElementById('n-' + c.id)?.focus(); } }, h('span'), h('b', {}, n)));
     }
     let start = null, ghost = null;
     const pos = (e) => { const r = img.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
-    wrap.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('.composer')) return; start = pos(e); });
+    wrap.addEventListener('pointerdown', (e) => { if (e.button !== 0 || !e.isPrimary) return; start = pos(e); });
     wrap.addEventListener('pointermove', (e) => {
-      if (!start) return;
+      if (!start || !e.isPrimary) return;
       const p = pos(e);
       if (!ghost && Math.hypot(p.x - start.x, p.y - start.y) > 0.015) { ghost = h('div', { class: 'area drawing' }); wrap.append(ghost); }
       if (ghost) Object.assign(ghost.style, { left: Math.min(p.x, start.x) * 100 + '%', top: Math.min(p.y, start.y) * 100 + '%', width: Math.abs(p.x - start.x) * 100 + '%', height: Math.abs(p.y - start.y) * 100 + '%' });
     });
     wrap.addEventListener('pointerup', (e) => {
-      if (!start) return;
+      if (!start || !e.isPrimary) return;
       const p = pos(e); const s0 = start; start = null;
       const box = ghost ? { x: Math.min(p.x, s0.x), y: Math.min(p.y, s0.y), w: Math.abs(p.x - s0.x), h: Math.abs(p.y - s0.y) } : null;
-      openComposer(wrap, box ? box.x : p.x, box ? box.y + box.h : p.y, target, file, box, ghost);
+      openComposer(target, file, { ...p, box, ghost });
       ghost = null;
     });
+    const resetArea = () => { start = null; ghost?.remove(); ghost = null; };
+    wrap.addEventListener('pointercancel', resetArea);
+    wrap.addEventListener('pointerleave', resetArea);
     return wrap;
   }
 
-  function openComposer(wrap, x, y, target, file, box, ghost) {
-    document.querySelector('.composer')?.remove();
+  function openComposer(target, file, { x = null, y = null, box = null, ghost } = {}) {
+    if (document.querySelector('.composer')) return;
     const files = [];
     let kind = null, owner = null;
-    const text = h('textarea', { 'aria-label': 'Your note', placeholder: box ? 'What should change in this area?' : 'What should change here?' });
+    const text = h('textarea', { id: 'note-text', required: true, placeholder: 'Describe what should change' });
     const types = h('div', { class: 'types', role: 'group', 'aria-label': 'Type of change' });
     const goes = h('div', { class: 'goes' });
     const links = h('input', { type: 'text', placeholder: 'Inspiration links (Pinterest, Dribbble…), optional', 'aria-label': 'Inspiration links' });
     const fileNote = h('span', { class: 'files' });
-    const picker = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', multiple: true, class: 'sr-only', onchange: (e) => addFiles([...e.target.files]) });
+    const picker = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', multiple: true, hidden: true, onchange: (e) => addFiles([...e.target.files]) });
     const addFiles = (list) => { for (const f of list) if (/^image\//.test(f.type)) files.push(f); fileNote.textContent = files.length ? plural(files.length, 'image') : ''; };
     const paint = () => {
       const k = kind ?? guessKind(text.value);
       const o = owner ?? ownerFor(k, text.value);
-      types.replaceChildren(...KINDS.map(([id, label, tip]) => h('button', { type: 'button', title: tip, 'aria-pressed': String(k === id), onclick: () => { kind = id; owner = null; paint(); } }, label)));
-      goes.replaceChildren('Goes to ', who(o, { type: 'button', onclick: () => { const seq2 = ['claude', 'codex', 'human']; owner = seq2[(seq2.indexOf(o) + 1) % seq2.length]; paint(); }, title: 'Click to change who does this' }));
+      const active = document.activeElement?.dataset.composerFocus;
+      types.replaceChildren(...KINDS.map(([id, label, tip]) => h('button', { type: 'button', 'data-composer-focus': id, title: tip, 'aria-pressed': String(k === id), onclick: () => { kind = id; owner = null; paint(); } }, label)));
+      goes.replaceChildren('Assigned to ', who(o, { type: 'button', 'data-composer-focus': 'owner', onclick: () => { const seq2 = ['claude', 'codex', 'human']; owner = seq2[(seq2.indexOf(o) + 1) % seq2.length]; paint(); }, title: 'Change owner' }));
+      if (active) form.querySelector(`[data-composer-focus="${active}"]`)?.focus();
     };
     text.addEventListener('input', () => { if (!kind) paint(); });
     text.addEventListener('paste', (e) => { const imgs = [...(e.clipboardData?.files ?? [])]; if (imgs.length) { e.preventDefault(); addFiles(imgs); } });
-    const close = () => { form.remove(); ghost?.remove(); };
+    const save = h('button', { type: 'submit', class: 'btn primary' }, 'Save note');
+    text.addEventListener('input', () => text.setCustomValidity(''));
     const submit = async (e) => {
       e.preventDefault();
-      if (!text.value.trim()) { text.focus(); return; }
+      if (save.disabled) return;
+      if (!text.value.trim()) {
+        text.setCustomValidity('Write a note before saving.');
+        text.reportValidity();
+        return;
+      }
+      save.disabled = true;
       const k = kind ?? guessKind(text.value);
       const s = cur(), f = curFlow();
       const ctx = target.flow ? { url: f.steps[target.step - 1]?.url, shot: file, app: f.app, name: `${f.name} · step ${target.step}` } : { url: s.url, shot: file, app: s.app, name: s.name };
@@ -273,24 +325,32 @@
       const o = owner ?? ownerFor(k, text.value);
       try {
         const c = await createNote({ ...target, x: box ? null : x, y: box ? null : y, box, text: text.value.trim(), author: R.author || null, links: [...new Set(linkList)], kind: k, owner: o, context: ctx }, files);
-        S.active = c.id; close(); render(); toast(`Saved. ${AGENT(c.owner ?? o)[0]} will pick it up.`);
-      } catch (err) { toast('Could not save: ' + err.message); }
+        S.active = c.id; dialog.close(); render();
+        document.getElementById('n-' + c.id)?.focus();
+        toast(`Note saved · Assigned to ${AGENT(c.owner ?? o)[0]}`);
+      } catch (err) { error.textContent = 'Could not save: ' + err.message; }
+      finally { save.disabled = false; }
     };
-    const form = h('form', { class: 'composer', onsubmit: submit, style: { left: `clamp(0px, calc(${x * 100}% - 20px), calc(100% - 340px))`, top: `calc(${y * 100}% + 10px)` } },
-      text, types, links,
-      h('div', { class: 'row', style: { marginTop: '10px' } }, goes, h('span', { class: 'grow' }),
-        h('button', { type: 'button', class: 'btn sm ghost icon', onclick: () => picker.click(), title: 'Attach or paste an image', 'aria-label': 'Attach image' }, icon('image')), fileNote, picker),
-      h('div', { class: 'row', style: { marginTop: '10px', justifyContent: 'flex-end' } },
-        h('button', { type: 'button', class: 'btn sm', onclick: close }, 'Cancel'), h('button', { type: 'submit', class: 'btn sm primary' }, 'Save note')));
-    for (const ev of ['pointerdown', 'pointerup', 'click']) form.addEventListener(ev, (e) => e.stopPropagation());
-    form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit(e); });
-    wrap.append(form);
-    paint(); text.focus();
+    const error = h('p', { class: 'form-error', role: 'alert' });
+    const form = h('form', { onsubmit: submit },
+      h('h2', { id: 'note-title' }, box ? 'Note on an area' : x != null ? 'Note on a point' : 'Add a note'),
+      h('label', { for: 'note-text' }, 'What should change?'), text,
+      h('details', { class: 'composer-options' }, h('summary', {}, 'Type, references and attachments'), types, links,
+        h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm', onclick: () => picker.click() }, icon('image'), 'Attach image'), fileNote, picker)),
+      error,
+      h('div', { class: 'row composer-footer' }, goes, h('span', { class: 'grow' }),
+        h('button', { type: 'button', class: 'btn', onclick: () => { if (!save.disabled) dialog.close(); } }, 'Cancel'), save));
+    const dialog = h('dialog', { class: 'composer', 'aria-labelledby': 'note-title', onclose: () => { dialog.remove(); ghost?.remove(); }, oncancel: (e) => { if (save.disabled) e.preventDefault(); } }, form);
+    form.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(save); }
+    });
+    document.body.append(dialog);
+    paint(); dialog.showModal(); text.focus();
   }
 
   function noteCard(c, { where = false } = {}) {
     const done = c.status === 'resolved'; const st = stateOf(c);
-    const card = h('article', { class: 'note' + (done ? ' done' : '') + (S.active === c.id ? ' active' : ''), id: 'n-' + c.id, onclick: () => { if (S.active !== c.id) { S.active = c.id; render(); } } });
+    const card = h('article', { class: 'note' + (done ? ' done' : '') + (S.active === c.id ? ' active' : ''), id: 'n-' + c.id, tabindex: '-1' });
     card.append(h('div', { class: 'top' }, h('span', { class: 'num' }, numOf(c)), who(c.owner ?? 'claude'), h('span', { class: 'kind' }, kindLabel(c.kind)),
       h('span', { class: 'state ' + st }, STATE_LABEL[st]), h('span', { class: 'grow' }), h('span', {}, c.author ? `${c.author} · ` : '', new Date(c.createdAt).toLocaleDateString())));
     if (where) card.append(h('div', { class: 'top' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); e.stopPropagation(); jump(c); } }, whereLabel(c))));
@@ -314,13 +374,17 @@
   function jump(c) {
     if (c.flow) go({ view: 'flows', flow: Math.max(0, (M.flows ?? []).findIndex((f) => f.id === c.flow)), step: Math.max(0, (c.step ?? 1) - 1), active: c.id });
     else go({ view: 'pages', index: Math.max(0, screens.findIndex((s) => s.id === c.screen)), device: devices.includes(c.device) ? c.device : S.device, active: c.id });
+    document.getElementById('n-' + c.id)?.focus();
   }
-  function notesPanel(target) {
-    const list = notesFor(target).sort((a, b) => (a.status === 'resolved') - (b.status === 'resolved') || (a.device === S.device ? -1 : 1));
-    const panel = h('aside', { class: 'notes', 'aria-label': 'Notes' }, h('div', { class: 'notes-head' }, h('h2', {}, 'Notes'), h('span', { class: 'grow' }), list.length ? h('span', { class: 'muted' }, `${openNotes((c) => list.includes(c))} open`) : null));
+  function notesPanel(target, hasScreenshot) {
+    const list = notesFor(target).sort((a, b) => (a.status === 'resolved') - (b.status === 'resolved') || (b.device === S.device) - (a.device === S.device));
+    const panel = h('aside', { class: 'notes', id: 'page-notes', tabindex: '-1', 'aria-labelledby': 'notes-heading' },
+      h('div', { class: 'notes-head' }, icon('note'), h('h2', { id: 'notes-heading' }, 'Page notes'), h('span', { class: 'grow' }),
+        list.length ? h('span', { class: 'muted' }, `${openNotes((c) => list.includes(c))} open`) : null));
     if (!R.online) panel.append(h('div', { class: 'offline' }, 'Notes are kept in this browser. Run ', h('code', {}, 'clearview serve'), ' to save them into your project.'));
     const body = h('div', { class: 'notes-list' });
-    if (!list.length) body.append(h('div', { class: 'empty' }, h('div', { class: 'big' }, '👆'), h('b', {}, 'Point at anything'), h('div', {}, 'Click the picture to leave a note, or drag to mark an area. Each note becomes a task for your AI agents.')));
+    if (!list.length) body.append(h('div', { class: 'empty notes-empty' }, h('div', { class: 'big' }, icon('note')), h('b', {}, 'No notes yet'),
+      h('p', {}, hasScreenshot ? 'Click the screenshot to pin a note, or drag to mark an area.' : 'Use Add note to leave feedback on this page.')));
     list.forEach((c) => body.append(noteCard(c)));
     panel.append(body);
     return panel;
@@ -336,13 +400,13 @@
       h('button', { class: 'btn icon', 'aria-label': 'Previous step', onclick: () => move(-1) }, icon('left')), h('button', { class: 'btn icon', 'aria-label': 'Next step', onclick: () => move(1) }, icon('right')));
     const page = h('div', { class: 'page' }); const inner = h('div', { class: 'page-inner' });
     if (f.description) inner.append(h('p', { class: 'muted', style: { margin: 0 } }, f.description));
-    if (f.error) inner.append(h('div', { class: 'explain-box' }, h('h4', {}, 'This journey stopped early'), h('p', {}, f.error)));
+    if (f.error) inner.append(h('div', { class: 'explain-box' }, h('h2', {}, 'This journey stopped early'), h('p', {}, f.error)));
     const left = h('div', {});
     if (f.video) { const v = h('video', { src: f.video, controls: true, preload: 'metadata', 'aria-label': `Recording of ${f.name}` }); v.addEventListener('loadedmetadata', () => { if (st?.t != null) v.currentTime = Math.max(0, st.t - 0.4); }); left.append(v, h('p', { class: 'hint' }, 'The video jumps to the step you pick below.')); }
     const right = h('div', {});
     if (st) right.append(h('h2', { style: { margin: '0 0 8px', fontSize: '15px' } }, `Step ${st.n} · ${st.name}`), findingsStrip(st), h('div', { style: { marginTop: '10px' } }, shotView(st.file, `${f.name} step ${st.n}`, { flow: f.id, step: st.n }, st.device === 'phone')));
     inner.append(h('div', { class: 'flow' }, left, right));
-    inner.append(h('div', { class: 'film', role: 'list' }, f.steps.map((s, i) => h('button', { role: 'listitem', 'aria-current': String(i === S.step), onclick: () => go({ step: i }) }, h('img', { src: s.file, alt: '', loading: 'lazy' }), h('span', {}, `${s.n}. ${s.name}`)))));
+    inner.append(h('div', { class: 'film', role: 'group', 'aria-label': 'Journey steps' }, f.steps.map((s, i) => h('button', { 'aria-current': String(i === S.step), onclick: () => go({ step: i }) }, h('img', { src: s.file, alt: '', loading: 'lazy' }), h('span', {}, `${s.n}. ${s.name}`)))));
     const list = R.comments.filter((c) => c.flow === f.id);
     if (list.length) inner.append(h('div', { class: 'card' }, h('h2', {}, 'Notes on this journey'), h('div', { style: { display: 'grid', gap: '8px', marginTop: '8px' } }, list.map((c) => noteCard(c, { where: true })))));
     page.append(inner);
@@ -364,10 +428,10 @@
       h('div', { class: 'scores' }, Object.entries(H.scores).map(([k, v]) => h('div', { class: 'score' }, h('div', { class: 'l' }, names[k] ?? k), h('div', { class: 'v', style: { color: col(v) } }, v), h('div', { class: 'bar2' }, h('i', { style: { width: v + '%', background: col(v) } })), h('div', { class: 'h' }, D.scoreHelp?.[k] ?? ''))))));
     const counts = Object.entries(H.counts).sort((a, b) => b[1] - a[1]);
     if (counts.length) {
-      const card = h('div', { class: 'card' }, h('h2', {}, 'What to fix'), h('p', { class: 'sub' }, 'Most common first. In Pages, filter by "Problems" to see each one on the page.'));
+      const card = h('div', { class: 'card' }, h('h2', {}, 'What to fix'), h('p', { class: 'sub' }, 'Most common first. Use the Issues filter in Pages to find affected pages.'));
       for (const [k, n] of counts) {
         const e = X[k] ?? { title: k, plain: '', why: '' };
-        card.append(h('div', { class: 'problem' }, h('div', { class: 'ico' + (['http', 'error-screen', 'navigation', 'auth'].includes(k) ? ' bad' : '') }, icon('alert')), h('div', {}, h('h4', {}, e.title), h('p', {}, e.plain), S.simple && e.why ? h('p', { class: 'muted' }, e.why) : null), h('div', { class: 'n' }, n)));
+        card.append(h('div', { class: 'problem' }, h('div', { class: 'ico' + (['http', 'error-screen', 'navigation', 'auth'].includes(k) ? ' bad' : '') }, icon('alert')), h('div', {}, h('h3', {}, e.title), h('p', {}, e.plain), S.simple && e.why ? h('p', { class: 'muted' }, e.why) : null), h('div', { class: 'n' }, n)));
       }
       inner.append(card);
     }
@@ -376,9 +440,9 @@
     grid.append(h('div', { class: 'card' }, h('h2', {}, 'Slowest pages'), h('p', { class: 'sub' }, 'Time until the main content shows. Under 2.5 seconds is good.'),
       h('ul', { class: 'list' }, H.slowest.map((x) => h('li', {}, toScreen(x.screen, x.device), h('span', { class: 'muted' }, x.device), h('span', { class: 'm' }, x.lcp ? `${(x.lcp / 1000).toFixed(1)}s` : x.load ? `${(x.load / 1000).toFixed(1)}s` : '–'))))));
     const sec = h('div', { class: 'card' }, h('h2', {}, 'Security'), h('p', { class: 'sub' }, 'Protective settings, secrets in the code and package safety.'));
-    for (const s of H.site) sec.append(h('h4', { style: { margin: '10px 0 4px' } }, s.app), s.note ? h('p', { class: 'muted', style: { margin: 0, fontSize: '12px' } }, s.note) : null, h('ul', { class: 'list' }, (s.problems.length ? s.problems : ['Nothing missing.']).map((p) => h('li', {}, p))));
-    if (H.secrets) sec.append(h('h4', { style: { margin: '10px 0 4px' } }, `Possible secrets in the code: ${H.secrets.findings.length}`), h('ul', { class: 'list' }, H.secrets.findings.slice(0, 12).map((f) => h('li', {}, h('code', {}, `${f.file}:${f.line}`), h('span', { class: 'm' }, f.rule)))));
-    if (H.dependencies) sec.append(h('h4', { style: { margin: '10px 0 4px' } }, 'Packages with known problems'), h('p', { style: { margin: 0 } }, H.dependencies.counts ? `${H.dependencies.counts.critical} critical, ${H.dependencies.counts.high} high, ${H.dependencies.counts.moderate} moderate, ${H.dependencies.counts.low} low` : H.dependencies.note));
+    for (const s of H.site) sec.append(h('h3', {}, s.app), s.note ? h('p', { class: 'muted', style: { margin: 0, fontSize: '12px' } }, s.note) : null, h('ul', { class: 'list' }, (s.problems.length ? s.problems : ['Nothing missing.']).map((p) => h('li', {}, p))));
+    if (H.secrets) sec.append(h('h3', {}, `Possible secrets in the code: ${H.secrets.findings.length}`), h('ul', { class: 'list' }, H.secrets.findings.slice(0, 12).map((f) => h('li', {}, h('code', {}, `${f.file}:${f.line}`), h('span', { class: 'm' }, f.rule)))));
+    if (H.dependencies) sec.append(h('h3', {}, 'Packages with known problems'), h('p', { style: { margin: 0 } }, H.dependencies.counts ? `${H.dependencies.counts.critical} critical, ${H.dependencies.counts.high} high, ${H.dependencies.counts.moderate} moderate, ${H.dependencies.counts.low} low` : H.dependencies.note));
     grid.append(sec);
     grid.append(h('div', { class: 'card' }, h('h2', {}, 'Broken links'), h('p', { class: 'sub' }, `${H.links.checked} links checked.`),
       H.links.broken.length ? h('ul', { class: 'list' }, H.links.broken.map((b) => h('li', {}, h('code', {}, b.url.replace(/^https?:\/\/[^/]+/, '')), h('span', { class: 'm' }, b.status || 'no answer')))) : h('p', {}, 'None found.')));
@@ -410,7 +474,7 @@
     return mermaidReady;
   }
   function diagram(source, name) {
-    const box = h('div', { class: 'diagram', role: 'img', 'aria-label': name });
+    const box = h('div', { class: 'diagram', role: 'group', 'aria-label': name });
     const canvas = h('div', { class: 'canvas2' }, h('p', { class: 'muted' }, 'Drawing…'));
     let k = 1, tx = 0, ty = 0;
     const apply = () => { canvas.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`; };
@@ -478,36 +542,41 @@
 
   // ---------- Tasks ----------
   function viewTasks() {
-    const bar = h('div', { class: 'bar' }, menuBtn(), h('h1', {}, 'Tasks'), h('span', { class: 'grow' }),
-      h('button', { class: 'btn', onclick: () => { const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ version: 1, comments: R.comments }, null, 2)], { type: 'application/json' })), download: 'clearview-notes.json' }); document.body.append(a); a.click(); a.remove(); } }, 'Export notes'));
+    const bar = h('div', { class: 'bar' }, menuBtn(), h('div', { class: 'page-title' }, h('div', { class: 'context' }, D.project), h('h1', {}, 'Agent board')),
+      h('div', { class: 'bar-actions' }, h('button', { class: 'btn', onclick: () => {
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ version: 1, comments: R.comments }, null, 2)], { type: 'application/json' }));
+        const a = h('a', { href: url, download: 'clearview-notes.json' });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } }, 'Export notes')));
     const page = h('div', { class: 'page' }); const inner = h('div', { class: 'page-inner', style: { maxWidth: '1400px' } }); page.append(inner);
-    inner.append(h('div', { class: 'card' }, h('h2', {}, 'How the work flows'), h('p', { class: 'sub' }, 'Every note is a task. Codex makes images and animation assets, Claude Code changes the code, and you check the result.'),
-      h('div', { class: 'howto' },
-        stepCard('1', 'You point', 'Click any page and say what should change. Clear View guesses the type and who should do it.'),
-        stepCard('2', 'Codex makes assets', 'Images, icons and animations. When it delivers, a follow-up task opens for Claude Code.', 'clearview tasks next --agent codex'),
-        stepCard('3', 'Claude Code builds', 'Code, layout and styling, and puts the new assets in place.', 'clearview tasks next --agent claude'),
-        stepCard('4', 'You check', 'Tasks "Ready to check" have a fresh screenshot. Approve them or send them back with a reply.'))));
+    if (!R.online) inner.append(h('div', { class: 'offline board-offline' }, 'Notes are kept in this browser. Run ', h('code', {}, 'clearview serve'), ' to save them into your project.'));
     const cols = [['todo', 'To do'], ['doing', 'In progress'], ['review', 'Ready to check'], ['done', 'Done']];
-    inner.append(h('div', { class: 'board' }, cols.map(([st, label]) => {
+    inner.append(h('div', { class: 'board', 'aria-label': 'Tasks by status' }, cols.map(([st, label]) => {
       const list = R.comments.filter((c) => stateOf(c) === st);
-      return h('section', { class: 'col', 'aria-label': label }, h('h3', {}, label, h('span', {}, list.length)), list.map(taskCard), !list.length ? h('p', { class: 'muted', style: { margin: '4px', fontSize: '13px' } }, st === 'todo' ? 'Leave a note on any page to add one.' : 'Nothing here.') : null);
+      return h('section', { class: 'col ' + st, 'aria-label': label }, h('h2', {}, h('span', { class: 'dot', 'aria-hidden': 'true' }), label, h('span', { class: 'col-count' }, list.length)),
+        list.map(taskCard), !list.length ? h('p', { class: 'col-empty' }, st === 'todo' ? 'Add a note on a page to create a task.' : 'No tasks') : null);
     })));
+    inner.append(h('details', { class: 'card agent-guide' }, h('summary', {}, 'How agents pick up tasks'),
+      h('p', {}, 'By default, Codex handles assets and Claude Code handles code. Tasks ready for your approval appear in Ready to check.'),
+      h('div', { class: 'howto' }, agentCommand('Codex', 'clearview tasks next --agent codex'), agentCommand('Claude Code', 'clearview tasks next --agent claude'))));
     return [bar, page];
   }
-  function stepCard(n, t, body, cmd) {
-    return h('div', { class: 'step-card' }, h('b', {}, h('span', { class: 'count-pill', style: { background: 'var(--accent)' } }, n), t), h('div', { class: 'muted' }, body),
-      cmd && !S.simple ? h('div', { class: 'cmd' }, h('code', {}, cmd), h('button', { class: 'btn icon sm ghost', 'aria-label': 'Copy command', onclick: () => navigator.clipboard?.writeText(cmd).then(() => toast('Copied')) }, icon('copy'))) : null);
+  function agentCommand(name, cmd) {
+    return h('div', {}, h('b', {}, name), h('div', { class: 'cmd' }, h('code', {}, cmd),
+      h('button', { class: 'btn icon sm ghost', 'aria-label': `Copy ${name} command`, onclick: () => navigator.clipboard?.writeText(cmd).then(() => toast('Copied')) }, icon('copy'))));
   }
   function taskCard(c) {
     const s = screens.find((x) => x.id === c.screen);
     const file = s?.shots?.[c.device]?.file ?? c.context?.shot;
     const px = c.box ? c.box.x + c.box.w / 2 : c.x ?? 0.5, py = c.box ? c.box.y + c.box.h / 2 : c.y ?? 0.2;
     const cycle = ['claude', 'codex', 'human']; const st = stateOf(c);
+    const [firstLine, ...followingLines] = c.text.split('\n');
     return h('article', { class: 'tcard' },
-      file ? h('div', { class: 'thumb', role: 'button', tabindex: '0', title: 'Open on the page', style: { backgroundImage: `url("${file}")`, backgroundPosition: `${px * 100}% ${py * 100}%` }, onclick: () => jump(c), onkeydown: (e) => { if (e.key === 'Enter') jump(c); } }) : null,
+      file && (c.box || c.x != null) ? h('button', { class: 'thumb', 'aria-label': `Open note ${numOf(c)} on the capture`, title: 'Open on the page', style: { backgroundImage: `url("${file}")`, backgroundPosition: `${px * 100}% ${py * 100}%` }, onclick: () => jump(c) }) : null,
       h('div', { class: 'body' },
-        h('div', { class: 'meta' }, who(c.owner ?? 'claude', { onclick: async () => { await patchNote(c, { owner: cycle[(cycle.indexOf(c.owner) + 1) % cycle.length] }); render(); }, title: 'Click to hand to someone else' }), h('span', { class: 'kind' }, kindLabel(c.kind)), c.blockedBy ? h('span', {}, '⏳ waits for an asset') : null),
-        h('p', {}, c.text.length > 180 ? c.text.slice(0, 180) + '…' : c.text),
+        h('div', { class: 'meta' }, who(c.owner ?? 'claude', { 'data-focus': 'task-owner-' + encodeURIComponent(c.id), onclick: async () => { await patchNote(c, { owner: cycle[(cycle.indexOf(c.owner) + 1) % cycle.length] }); render(); }, title: 'Change owner' }), h('span', { class: 'kind' }, kindLabel(c.kind)), c.blockedBy ? h('span', {}, 'Waiting for an asset') : null),
+        followingLines.length ? [h('h3', {}, firstLine), h('p', {}, followingLines.join('\n'))] : h('p', {}, firstLine),
         h('div', { class: 'meta' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); jump(c); } }, whereLabel(c))),
         c.outputs?.length ? h('div', { class: 'meta' }, 'Delivered: ', c.outputs.map((o) => o.split('/').pop()).join(', ')) : null,
         h('div', { class: 'actions' },
@@ -519,18 +588,13 @@
 
   // ---------- help ----------
   function showHelp() {
-    const close = () => { ov.remove(); store.set('welcomed', true); };
-    const ov = h('div', { class: 'overlay', onclick: (e) => { if (e.target === ov) close(); } },
-      h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'How to use Clear View' },
-        h('h2', {}, 'Welcome to Clear View'),
-        h('ol', {}, h('li', {}, h('b', {}, 'Pages'), ' shows a picture of every page. A coloured dot means something needs a look.'),
-          h('li', {}, h('b', {}, 'Click the picture'), ' to point at something (or drag to mark an area) and write what should change. Paste Pinterest or Dribbble links for inspiration.'),
-          h('li', {}, h('b', {}, 'Tasks'), ' is where your notes go. Codex makes images and animations; Claude Code does the coding. You approve the result.'),
-          h('li', {}, h('b', {}, 'Health'), ' explains in plain words what works, what is slow and what is risky.')),
+    if (document.querySelector('dialog[open]')) return;
+    const dialog = h('dialog', { class: 'sheet', 'aria-labelledby': 'help-title', onclose: () => dialog.remove() },
+        h('h2', { id: 'help-title' }, 'Help and shortcuts'),
+        h('p', {}, 'Use Add note for page feedback. Click or drag on a capture to attach feedback to a spot. Find all your notes in Agent board.'),
         h('div', { class: 'keys' }, ...[['← →', 'Previous / next'], ['1–9', 'Switch device'], ['/', 'Find a page'], ['T', 'Change theme'], ['S', 'Simple mode on or off'], ['?', 'This help']].flatMap(([k, t]) => [h('span', { class: 'kbd' }, k), h('span', {}, t)])),
-        h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: '16px' } }, h('button', { class: 'btn primary', onclick: close }, 'Got it'))));
-    document.body.append(ov); ov.querySelector('button.primary').focus();
-    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+        h('div', { class: 'dialog-actions' }, h('button', { class: 'btn primary', onclick: () => dialog.close() }, 'Close')));
+    document.body.append(dialog); dialog.showModal();
   }
 
   // ---------- routing ----------
@@ -538,7 +602,7 @@
   function move(d) {
     if (S.view === 'flows') { const f = curFlow(); if (f) go({ step: (S.step + d + f.steps.length) % f.steps.length }); return; }
     const list = visible(); if (!list.length) return;
-    const i = list.indexOf(cur()); const next = list[(i + d + list.length) % list.length];
+    const i = list.indexOf(cur()); const next = list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length];
     go({ index: screens.indexOf(next), device: next.shots[S.device] ? S.device : Object.keys(next.shots)[0] ?? S.device });
   }
   function writeHash() {
@@ -553,12 +617,12 @@
     if (S.view === 'flows') { const i = (M.flows ?? []).findIndex((f) => f.id === a); if (i >= 0) S.flow = i; S.step = Math.max(0, Number(b || 1) - 1); }
   }
   addEventListener('keydown', (e) => {
-    if (e.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('.overlay')) return;
+    if (e.target.closest('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); move(-1); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); move(1); }
-    else if (e.key === 'Escape') { if (S.settings) go({ settings: false }); else if (document.querySelector('.composer')) document.querySelector('.composer').remove(); else if (S.explain) go({ explain: null }); else if (S.menu) go({ menu: false }); }
-    else if (e.key === '/') { e.preventDefault(); if (S.view !== 'pages') go({ view: 'pages' }); document.querySelector('.search input')?.focus(); }
+    if (e.key === 'ArrowLeft' && !S.menu && ['pages', 'flows'].includes(S.view)) { e.preventDefault(); move(-1); }
+    else if (e.key === 'ArrowRight' && !S.menu && ['pages', 'flows'].includes(S.view)) { e.preventDefault(); move(1); }
+    else if (e.key === 'Escape') { if (S.settings) { go({ settings: false }); document.querySelector('[data-focus="settings"]')?.focus(); } else if (S.menu) closeNavigation(); else if (S.explain) go({ explain: null }); }
+    else if (e.key === '/') { e.preventDefault(); go({ view: 'pages', menu: mobile.matches }); document.querySelector('.search input')?.focus(); }
     else if (/^[1-9]$/.test(e.key) && S.view === 'pages' && devices[Number(e.key) - 1] && cur()?.shots[devices[Number(e.key) - 1]]) go({ device: devices[Number(e.key) - 1] });
     else if (e.key === 't') setTheme({ system: 'light', light: 'dark', dark: 'system' }[S.theme]);
     else if (e.key === 's') { S.simple = !S.simple; store.set('simple', S.simple); render(); }
@@ -567,9 +631,10 @@
   addEventListener('hashchange', () => { readHash(); render(); });
   addEventListener('click', () => { if (S.settings) go({ settings: false }); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (S.theme === 'system') render(); });
+  mobile.addEventListener('change', (e) => { if (!e.matches && S.menu) go({ menu: false, settings: false }); });
   applyTheme();
   readHash();
   if (!devices.includes(S.device)) S.device = devices[0];
   if (cur() && !cur().shots[S.device]) S.device = Object.keys(cur().shots)[0] ?? S.device;
-  loadReview().then(() => { render(); if (!store.get('welcomed', false)) showHelp(); });
+  loadReview().then(render);
 })();
