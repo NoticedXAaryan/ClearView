@@ -21,6 +21,7 @@
   };
   // Simple line icons drawn for Clear View (24px grid, stroke-based).
   const ICONS = {
+    panel: 'M3 4h18v16H3z M9 4v16', panelHide: 'M3 4h18v16H3z M9 4v16 M13 10l4 4 M17 10l-4 4',
     overview: 'M4 4h7v7H4z M14 4h6v7h-6z M4 14h7v6H4z M14 14h6v6h-6z', library: 'M4 7h16v13H4z M6 4h12', integrations: 'M8 4v5 M16 4v5 M6 9h12v3a6 6 0 0 1-12 0z M12 18v3',
     references: 'M4 4h6v16H4z M10 4h5v16h-5z M15 6l4-1 3 14-4 1z', compare: 'M3 5h7v14H3z M14 5h7v14h-7z', arrow: 'M4 12h15 M13 6l6 6-6 6', camera: 'M3 7h5l2-3h4l2 3h5v13H3z M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
     plus: 'M12 5v14 M5 12h14', close: 'M6 6l12 12 M18 6L6 18', note: 'M5 4h14v12h-9l-5 4z M8 8h8 M8 12h5',
@@ -40,7 +41,7 @@
   const order = (id) => { const i = D.appOrder.indexOf(id); return i < 0 ? 999 : i; };
   const screens = M.screens.slice().sort((a, b) => order(a.appId) - order(b.appId));
   const devices = D.devices;
-  const S = { settings: false, view: 'overview', index: 0, device: devices[0], compareDevice: null, screenTab: 'capture', capture: null, captureError: null, flow: 0, step: 0, flowTab: 'recording', q: '', filter: 'all', taskOwner: 'all', taskView: 'board', query: '', researchScreen: null, active: null, simple: store.get('simple', true), theme: store.get('theme', 'system'), mapTab: 'ui', menu: false, explain: null, db: {} };
+  const S = { rail: store.get('rail', 'expanded'), settings: false, view: 'overview', index: 0, device: devices[0], compareDevice: null, screenTab: 'capture', capture: null, captureError: null, flow: 0, step: 0, flowTab: 'recording', q: '', filter: 'all', taskOwner: 'all', taskView: 'board', query: '', researchScreen: null, active: null, simple: store.get('simple', true), theme: store.get('theme', 'system'), mapTab: 'ui', menu: false, explain: null, db: {} };
   const R = { comments: [], online: false, author: store.get('author', D.author || '') };
   const LS = `review:${D.project}`;
   const mobile = matchMedia('(max-width: 820px)');
@@ -50,6 +51,7 @@
       const r = await fetch('api/review', { cache: 'no-store' });
       if (!r.ok) throw new Error();
       R.comments = (await r.json()).comments; R.online = true;
+      try { D.mobileReports = await api('GET', 'api/mobile-reports'); } catch { /* use the built gallery snapshot */ }
       try { applyAgentSettings(await api('GET', 'api/agents')); } catch { /* use the built-in roster */ }
     } catch {
       const local = store.get(LS, null); const seen = new Set();
@@ -158,6 +160,7 @@
     const focus = document.activeElement?.dataset.focus;
     const listOffset = app.querySelector('.pages')?.scrollTop ?? 0;
     app.className = 'app' + (S.menu ? ' menu-open' : '');
+    app.dataset.rail = S.rail;
     app.replaceChildren(sidebar(), ...(S.menu && mobile.matches ? [h('div', { class: 'scrim', 'aria-hidden': 'true', onclick: closeNavigation })] : []),
       h('main', { class: 'main', inert: S.menu && mobile.matches }, ...VIEWS[S.view]()));
     app.querySelector('.main h1').tabIndex = -1;
@@ -168,16 +171,16 @@
   function sidebar() {
     const groups = [
       ['Workspace', [['overview', 'Overview'], ['library', 'Screens'], ['flows', 'Journeys'], ['health', 'Health'], ['map', 'Project map']]],
-      ['Collaborate', [['tasks', 'Agent board', openNotes()], ['references', 'References'], ['integrations', 'Integrations']]],
+      ['Collaborate', [['tasks', 'Agent board', openNotes()], ['references', 'Reference lab'], ['integrations', 'Integrations']]],
     ];
     const side = h('aside', { id: 'navigation', class: 'side', 'aria-label': 'Navigation' },
       h('div', { class: 'brand' }, h('img', { src: 'assets/icon.svg', alt: '' }), h('div', { class: 'brand-name' }, h('b', {}, 'Clear View'), h('span', { title: D.project }, D.project)),
         h('button', { class: 'btn icon ghost mobile-menu', 'aria-label': 'Close navigation', onclick: closeNavigation }, icon('close'))),
       h('nav', { class: 'nav', 'aria-label': 'Workspace' }, groups.map(([label, items]) => h('div', { class: 'nav-group' },
         h('div', { class: 'nav-label' }, label), items.map(([id, name, n]) => h('button', {
-          'data-focus': 'nav-' + id, 'aria-current': (S.view === id || (id === 'library' && S.view === 'pages')) ? 'page' : null,
+          'aria-label': name, title: name, 'data-focus': 'nav-' + id, 'aria-current': (S.view === id || (id === 'library' && S.view === 'pages')) ? 'page' : null,
           onclick: () => navigate(id),
-        }, icon(id), name, n ? h('span', { class: 'n', 'aria-label': plural(n, 'open task') }, n) : null))))));
+        }, icon(id), h('span', { class: 'nav-name' }, name), n ? h('span', { class: 'n', 'aria-label': plural(n, 'open task') }, n) : null))))));
     if (S.view === 'pages') {
       const section = h('div', { class: 'side-section' },
         h('div', { class: 'side-label' }, 'Captured pages', h('span', {}, screens.length)),
@@ -236,8 +239,21 @@
     document.querySelector('.brand .mobile-menu')?.focus();
   } }, icon('menu'));
 
+  function railMode(mode) {
+    S.rail = mode; S.settings = false; store.set('rail', mode);
+    render();
+    document.querySelector('[data-focus="rail-size"]')?.focus();
+  }
+  function railControls() {
+    const hidden = S.rail === 'hidden', expanded = S.rail === 'expanded';
+    const label = hidden ? 'Show sidebar' : expanded ? 'Collapse sidebar' : 'Expand sidebar';
+    return h('div', { class: 'rail-controls' },
+      h('button', { class: 'btn icon', 'data-focus': 'rail-size', 'aria-controls': 'navigation', 'aria-label': label, title: label,
+        onclick: () => railMode(expanded ? 'compact' : 'expanded') }, icon('panel')),
+      hidden ? null : h('button', { class: 'btn icon', 'aria-label': 'Hide sidebar', title: 'Hide sidebar', onclick: () => railMode('hidden') }, icon('panelHide')));
+  }
   function header(title, context = D.project, actions) {
-    return h('header', { class: 'bar' }, menuBtn(), h('div', { class: 'page-title' },
+    return h('header', { class: 'bar' }, menuBtn(), railControls(), h('div', { class: 'page-title' },
       context ? h('div', { class: 'context' }, context) : null, h('h1', {}, title)),
       actions ? h('div', { class: 'bar-actions' }, actions) : null);
   }
@@ -263,20 +279,24 @@
 
   // ---------- Project overview and screenshot library ----------
   function screenTile(screen) {
-    const device = screen.shots.desktop?.file ? 'desktop' : Object.keys(screen.shots).find((id) => screen.shots[id].file);
+    const entries = Object.entries(screen.shots);
+    const flagged = entries.find(([, shot]) => tone(shot.issues) !== 'ok');
+    const device = flagged?.[0] ?? (screen.shots.desktop?.file ? 'desktop' : entries.find(([, shot]) => shot.file)?.[0]);
     const shot = screen.shots[device];
-    const needsReview = Object.values(screen.shots).some((s) => tone(s.issues) !== 'ok');
+    const finding = shot?.issues?.find((issue) => issue.severity === 'error') ?? shot?.issues?.find((issue) => issue.severity === 'warn');
     return h('button', { class: 'screen-tile', onclick: () => openScreen(screen, device ? { device } : {}) },
-      h('span', { class: 'screen-art' }, shot ? h('img', { src: shot.file, alt: '', loading: 'lazy' }) : icon('pages')),
+      h('span', { class: 'screen-art' }, shot?.file ? h('img', { src: shot.file, alt: '', loading: 'lazy' }) : icon('pages')),
       h('span', { class: 'screen-meta' }, h('span', {}, h('strong', {}, screen.name), h('small', {}, screen.path ?? screen.app)),
-        h('span', { class: `screen-status ${needsReview ? 'attention' : ''}` }, needsReview ? 'Needs review' : shot ? 'Captured' : 'No image')));
+        h('span', { class: `screen-status ${finding ? 'attention' : ''}` }, finding ? title(finding.kind) : shot?.file ? 'Captured' : 'No image')));
   }
   function viewOverview() {
     const issues = screens.filter((s) => Object.values(s.shots).some((shot) => tone(shot.issues) !== 'ok'));
     const reviewed = R.comments.filter((c) => stateOf(c) === 'review');
     const traced = (M.flows ?? []).reduce((total, flow) => total + flow.steps.reduce((count, step) => count + (step.trace?.requests?.length ?? 0), 0), 0);
-    const featured = [...screens].filter((s) => Object.values(s.shots).some((shot) => shot.file))
-      .sort((a, b) => Number(b.path === '/') - Number(a.path === '/') || Number(issues.includes(a)) - Number(issues.includes(b))).slice(0, 3);
+    const captured = screens.filter((s) => Object.values(s.shots).some((shot) => shot.file));
+    const affected = new Set(issues);
+    const featured = captured.slice()
+      .sort((a, b) => Number(affected.has(b)) - Number(affected.has(a)) || Number(b.path === '/') - Number(a.path === '/')).slice(0, 3);
     const latestShot = screens.reduce((latest, screen) => Object.values(screen.shots)
       .reduce((max, shot) => Math.max(max, Date.parse(shot.capturedAt) || 0), latest), 0);
     const latest = latestShot ? new Date(latestShot) : null;
@@ -284,19 +304,35 @@
       h('span', { class: 'metric-label' }, label, icon('arrow')), h('strong', {}, value), h('span', { class: 'metric-detail' }, detail));
     const content = h('section', { class: 'overview-intro', 'aria-label': 'Project status' },
       h('div', {}, h('p', { class: 'overview-caption' }, icon('camera'), latest ? ['Last captured ', h('time', { datetime: latest.toISOString() }, latest.toLocaleDateString(undefined, { dateStyle: 'medium' }))] : 'Waiting for first capture'),
-        h('h2', {}, issues.length ? `${plural(issues.length, 'screen')} need${issues.length === 1 ? 's' : ''} a look.` : screens.length ? 'Your latest captures are ready.' : 'Start with a capture.'),
-        h('p', {}, screens.length ? 'Inspect a screen, compare devices, or pick up work that needs a decision.' : 'Start your app and run clearview up to capture your screens and check the project.'),
-        navAction(issues.length ? 'Review affected screens' : 'Browse screens', 'library', false, { filter: issues.length ? 'problems' : 'all' })));
+        h('h2', {}, issues.length ? `${plural(issues.length, 'screen')} need${issues.length === 1 ? 's' : ''} a look.` : captured.length ? 'Latest captures' : 'Run clearview up to capture screens.')));
+    const cards = featured.map((screen) => {
+      const tile = screenTile(screen);
+      const entries = Object.entries(screen.shots);
+      const entry = entries.find(([, shot]) => tone(shot.issues) !== 'ok');
+      if (entry) {
+        const [device, shot] = entry;
+        const issue = shot.issues.find((i) => i.severity === 'error') ?? shot.issues.find((i) => i.severity === 'warn');
+        tile.append(h('span', { class: 'evidence-line' }, h('strong', {}, devName(device)), ' · ', issue.message));
+      }
+      return tile;
+    });
+    const reviewArea = h('select', { 'aria-label': 'Project review area' },
+      [['architecture', 'System design'], ['runtime', 'Process lifecycle'], ['security', 'Security controls']].map(([value, label]) => h('option', { value }, label)));
     return [header('Overview', D.project, navAction('Browse screens', 'library', true, { filter: 'all' })),
-      workspacePage(content, h('section', { class: 'project-metrics', 'aria-label': 'Project counts' },
-        metric('Captured screens', screens.length, plural(new Set(screens.flatMap((s) => Object.keys(s.shots))).size, 'device'), 'library', { filter: 'all' }),
-        metric('Project health', D.health?.overall ?? '—', D.health ? 'Out of 100 in the last audit' : 'No audit yet', 'health'),
-        metric('Open tasks', openNotes(), `${reviewed.length} ready to check`, 'tasks'),
-        traced ? metric('Journey requests', traced, 'Open the recorded steps', 'flows', { flowTab: 'requests' }) : null),
-      featured.length ? h('section', {}, h('div', { class: 'section-head' }, h('h2', {}, 'Screen library'), navAction('See all', 'library', false, { filter: 'all' })),
-        h('div', { class: 'screen-grid' }, featured.map(screenTile))) : null,
-      reviewed.length ? h('section', { class: 'card' }, h('div', { class: 'section-head' }, h('h2', {}, 'Ready to check'), navAction('Open Agent board', 'tasks')),
-        h('ul', { class: 'list' }, reviewed.slice(0, 4).map((c) => h('li', {}, h('button', { class: 'text-action', onclick: () => jump(c) }, c.text.split('\n')[0]))))) : null)];
+      workspacePage(content, h('div', { class: 'overview-columns' },
+        h('section', { class: 'overview-captures' }, h('div', { class: 'section-head' }, h('h2', {}, 'Captured screens'),
+          issues.length ? navAction('All affected screens', 'library', false, { filter: 'problems' }) : null),
+          cards.length ? h('div', { class: 'evidence-list' }, cards) : h('p', {}, 'Screens will appear after the first capture.')),
+        h('aside', { class: 'overview-ledger', 'aria-label': 'Project status and review queue' },
+          h('h2', {}, 'Project status'),
+          metric('Screen library', captured.length, plural(new Set(captured.flatMap((s) => Object.entries(s.shots).filter(([, sh]) => sh.file).map(([device]) => device))).size, 'device'), 'library', { filter: 'all' }),
+          metric('Project health', D.health?.overall ?? '—', D.health?.overall != null ? 'Out of 100 in the last audit' : 'Awaiting measurements', 'health'),
+          metric('Open tasks', openNotes(), `${reviewed.length} ready to check`, 'tasks'),
+          traced ? metric('Journey requests', traced, 'Recorded during journeys', 'flows', { flowTab: 'requests' }) : null,
+          h('div', { class: 'project-request' }, h('label', {}, 'Project review', reviewArea),
+            h('button', { class: 'btn sm', onclick: () => openComposer({ screen: 'project/' + reviewArea.value }, null, { initialKind: 'fix' }) }, 'Request review')),
+          reviewed.length ? h('section', {}, h('h2', {}, 'Ready to check'),
+            h('ul', { class: 'list' }, reviewed.slice(0, 4).map((c) => h('li', {}, h('button', { class: 'text-action', onclick: () => navigate('tasks', { taskOwner: c.owner }) }, c.text.split('\n')[0]))))) : null)))];
   }
   function viewLibrary() {
     const results = h('div', { class: 'screen-grid' });
@@ -396,26 +432,49 @@
         previewImage(screen, device, false)))));
     } else if (tab === 'checks') {
       inner.append(h('section', { class: 'card check-report' }, h('h2', {}, `Checks on ${devName(S.device)}`),
-        shot ? [findingsStrip(shot), S.explain ? explainBox(S.explain, shot) : null,
+        shot ? [findingsStrip(shot), S.explain ? explainBox(S.explain, shot, target) : null,
           !S.simple ? h('p', { class: 'muted' }, `Captured ${new Date(shot.capturedAt).toLocaleString()}`) : null]
           : h('p', { class: 'muted' }, 'Capture this device to see its checks.')),
         !shot ? capturePlaceholder(screen, S.device) : h('section', { class: 'card check-report' },
+          !screen.auth ? searchEvidence(shot, screen) : null,
           h('h2', {}, 'Inspect this page'),
           h('p', { class: 'muted' }, 'Use the capture to pin feedback or compare layouts across devices.'),
           navAction('Find design references', 'references', false, { researchScreen: screen.id }),
           !S.simple && screen.source ? h('p', {}, h('code', {}, screen.source)) : null));
     } else {
-      if (shot) inner.append(h('div', { class: 'capture-checks' }, findingsStrip(shot), S.explain ? explainBox(S.explain, shot) : null));
+      if (shot) inner.append(h('div', { class: 'capture-checks' }, findingsStrip(shot), S.explain ? explainBox(S.explain, shot, target) : null));
       inner.append(previewImage(screen, S.device));
     }
     const panel = h('div', { class: 'canvas', id: 'screen-content', role: 'tabpanel', 'aria-labelledby': `screen-content-${tab}`, tabindex: '0' }, inner);
     return [bar, h('div', { class: 'work' }, h('section', { class: 'preview', 'aria-label': 'Screen inspection' }, toolbar, deviceControls, panel),
       notesPanel(target, Boolean(shot?.file) && tab === 'capture'))];
   }
+  function searchEvidence(shot, screen) {
+    const search = shot.meta?.search;
+    const report = D.searchPerformance?.[screen.appId];
+    const metrics = report?.screens?.[screen.id];
+    const rows = search ? [
+      ['Response', shot.status ? 'HTTP ' + shot.status : 'Unavailable'],
+      ['Page title', shot.meta.title || 'Missing'],
+      ['Rendered text', search.hasText ? 'Present' : 'Missing'],
+      ['Canonical link', search.canonicalDeclared ? 'Declared' : 'None declared'],
+      ['Indexing directives', search.robotsRestricted ? 'Page requests exclusion' : search.headerDirective ? 'Response includes an exclusion directive; verify the target crawler' : 'No exclusion observed in page or response'],
+    ] : [];
+    const policy = D.crawlerPolicy?.[screen.appId];
+    for (const [bot, rule] of Object.entries(policy?.screens?.[screen.id] ?? {})) {
+      rows.push([bot + ' · supplied robots.txt', (rule.allowed == null ? 'Unknown' : rule.allowed ? 'Allowed' : 'Blocked') + (rule.line ? ' · line ' + rule.line : '')]);
+    }
+    return h('section', { class: 'visibility-check' }, h('h2', {}, 'Search visibility'),
+      !search ? h('p', {}, 'Recapture this page to check its indexing signals.') : null,
+      metrics ? h('p', {}, `Google Search · ${report.from} to ${report.to} · ${metrics.clicks} clicks · ${metrics.impressions} impressions · average position ${metrics.position}`) : null,
+      h('dl', {}, rows.map(([label, value]) => h('div', {}, h('dt', {}, label), h('dd', {}, value)))),
+      search?.robotsRestricted || search?.headerDirective ? h('p', {}, 'If this page should appear in search, verify the production directives before changing them. Staging often excludes crawlers intentionally.') : null,
+      h('p', { class: 'muted' }, 'These signals come from this capture. Check the public URL in Search Console for indexing and search performance. Google uses the same foundations for AI features.'));
+  }
   function findingsStrip(shot) {
     const box = h('div', { class: 'findings' });
     const shown = (shot.issues ?? []).filter((i) => i.severity !== 'info' || (!S.simple && i.kind !== 'heavy'));
-    if (!shown.filter((i) => i.severity !== 'info').length) box.append(h('span', { class: 'tag' }, icon('check'), 'No problems found'));
+    if (!shown.filter((i) => i.severity !== 'info').length) box.append(h('span', { class: 'tag' }, icon('check'), 'No findings recorded'));
     const kinds = new Map();
     for (const i of shown) kinds.set(i.kind, [...(kinds.get(i.kind) ?? []), i]);
     for (const [k, list] of kinds) {
@@ -425,11 +484,16 @@
     if (shot.perf?.lcp && !S.simple) box.append(h('span', { class: 'tag info' }, `${(shot.perf.lcp / 1000).toFixed(1)}s · ${shot.perf.kb} KB`));
     return box;
   }
-  function explainBox(kind, shot) {
+  function explainBox(kind, shot, target) {
     const e = X[kind] ?? { title: kind, plain: '', why: '' };
     const items = (shot.issues ?? []).filter((i) => i.kind === kind);
     return h('div', { class: 'explain-box' }, h('h3', {}, e.title), h('p', {}, e.plain), e.why ? h('p', {}, h('b', {}, 'Why it matters: '), e.why) : null,
-      h('ul', {}, items.slice(0, 8).map((i) => h('li', {}, S.simple ? i.message : h('code', {}, i.message), !S.simple && i.detail?.length ? h('div', {}, h('code', {}, i.detail.join(' · '))) : null))));
+      h('ul', {}, items.map((issue) => h('li', {}, h('p', {}, issue.message),
+        !S.simple && issue.detail?.length ? h('code', {}, issue.detail.join(' · ')) : null,
+        h('button', { class: 'btn sm', onclick: () => openComposer(target, shot.file, {
+          initialKind: 'fix', evidence: { message: issue.message, capturedAt: shot.capturedAt },
+        }) }, 'Request a fix')))));
+
   }
 
   /** Screenshot with pins and areas. Click = pin, drag = area. */
@@ -467,15 +531,24 @@
     return wrap;
   }
 
-  function openComposer(target, file, { x = null, y = null, box = null, ghost, initialText = '', initialKind = null } = {}) {
+  function openComposer(target, file, { x = null, y = null, box = null, ghost, initialText = '', initialKind = null, evidence = null, initialLinks = [], assetRequest = false } = {}) {
     if (document.querySelector('.composer')) return;
     const files = [];
     let kind = initialKind, owner = null;
     const text = h('textarea', { id: 'note-text', required: true, placeholder: 'Describe what should change' });
     text.value = initialText;
+    const acceptance = h('input', { type: 'text', maxlength: 2000, placeholder: 'How will you check the result?' });
+    const model = h('select', { 'aria-label': 'Generation model' });
+    const format = h('select', { 'aria-label': 'Asset format' }, h('option', { value: 'png' }, 'Image · PNG'), h('option', { value: 'glb' }, '3D model · GLB'));
+    function modelOptions() {
+      model.replaceChildren(h('option', { value: '' }, 'Assigned agent'), ...(D.assetModels ?? []).filter((m) => m.format === format.value)
+        .map((m) => h('option', { value: m.id }, m.label)));
+    }
+    if (assetRequest) { modelOptions(); format.addEventListener('change', modelOptions); }
     const types = h('div', { class: 'types', role: 'group', 'aria-label': 'Type of change' });
     const goes = h('div', { class: 'goes' });
     const links = h('input', { type: 'text', placeholder: 'Inspiration links (Pinterest, Dribbble…), optional', 'aria-label': 'Inspiration links' });
+    links.value = initialLinks.join(' ');
     const fileNote = h('span', { class: 'files' });
     const picker = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', multiple: true, hidden: true, onchange: (e) => addFiles([...e.target.files]) });
     const addFiles = (list) => { for (const f of list) if (/^image\//.test(f.type)) files.push(f); fileNote.textContent = files.length ? plural(files.length, 'image') : ''; };
@@ -502,13 +575,13 @@
       save.disabled = true;
       const k = kind ?? guessKind(text.value);
       const s = screens.find(({ id }) => id === target.screen), f = M.flows?.find(({ id }) => id === target.flow);
-      const ctx = target.flow ? { url: f.steps[target.step - 1]?.url, shot: file, app: f.app, name: `${f.name} · step ${target.step}` } : { url: s.url, shot: file, app: s.app, name: s.name };
+      const ctx = target.flow ? { url: f.steps[target.step - 1]?.url, shot: file, app: f.app, name: `${f.name} · step ${target.step}` } : s ? { url: s.url, shot: file, app: s.app, name: s.name } : { app: D.project, name: target.screen === 'project/settings' ? 'Clear View settings' : target.screen };
       const linkList = [...links.value.split(/\s+/), ...(text.value.match(/https?:\/\/\S+/g) ?? [])].filter((l) => /^https?:\/\//.test(l));
       const o = owner ?? ownerFor(k, text.value);
       try {
-        const c = await createNote({ ...target, x: box ? null : x, y: box ? null : y, box, text: text.value.trim(), author: R.author || null, links: [...new Set(linkList)], kind: k, owner: o, context: ctx }, files);
+        const c = await createNote({ ...target, x: box ? null : x, y: box ? null : y, box, text: text.value.trim(), author: R.author || null, links: [...new Set(linkList)], kind: k, owner: o, context: ctx, evidence, acceptance: acceptance.value, asset: assetRequest ? { model: model.value, format: format.value } : null }, files);
         S.active = c.id; dialog.close();
-        if (S.view === 'references') navigate('tasks', { taskOwner: 'all' });
+        if (S.view === 'references' || (target.screen?.startsWith('project/') || target.screen?.startsWith('mobile/'))) navigate('tasks', { taskOwner: 'all' });
         else { render(); document.getElementById('n-' + c.id)?.focus(); }
         toast(`Note saved · Assigned to ${AGENT(c.owner ?? o)[0]}`);
       } catch (err) { error.textContent = 'Could not save: ' + err.message; }
@@ -516,9 +589,13 @@
     };
     const error = h('p', { class: 'form-error', role: 'alert' });
     const form = h('form', { onsubmit: submit },
-      h('h2', { id: 'note-title' }, box ? 'Note on an area' : x != null ? 'Note on a point' : 'Add a note'),
-      h('label', { for: 'note-text' }, 'What should change?'), text,
-      h('details', { class: 'composer-options' }, h('summary', {}, 'Type, references and attachments'), types, links,
+      h('h2', { id: 'note-title' }, assetRequest ? 'Create an asset' : evidence ? 'Request a fix' : target.screen === 'project/settings' ? 'Request a settings change' : box ? 'Note on an area' : x != null ? 'Note on a point' : target.screen?.startsWith('project/') ? 'Request a project review' : 'Add a note'),
+      assetRequest ? h('div', { class: 'asset-fields' }, h('label', {}, 'Format', format), h('label', {}, 'Generator', model)) : null,
+      assetRequest && initialLinks.length ? h('ul', { class: 'asset-references' }, initialLinks.map((url) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noreferrer' }, url)))) : null,
+      evidence ? h('blockquote', {}, evidence.message) : null,
+      h('label', { for: 'note-text' }, evidence ? 'What should happen instead?' : 'What should change?'), text,
+      h('label', {}, 'Acceptance check (optional)', acceptance),
+      h('details', { class: 'composer-options' }, h('summary', {}, 'Type, references and attachments'), assetRequest ? null : types, links,
         h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm', onclick: () => picker.click() }, icon('image'), 'Attach image'), fileNote, picker)),
       error,
       h('div', { class: 'row composer-footer' }, goes, h('span', { class: 'grow' }),
@@ -577,9 +654,41 @@
   }
 
   // ---------- Journeys ----------
+  function mobileTestPanel() {
+    const platform = h('select', { 'aria-label': 'Report platform' }, ['Android', 'iOS'].map((name) => h('option', { value: name.toLowerCase() }, name)));
+    const status = h('p', { role: 'status' });
+    const file = h('input', { type: 'file', accept: '.xml', 'aria-label': 'JUnit report', disabled: !R.online, onchange: async () => {
+      const selected = file.files[0];
+      if (!selected) return;
+      const selectedPlatform = platform.value;
+      try {
+        if (selected.size > 4 * 1024 * 1024) throw new Error('Choose an XML report smaller than 4 MB.');
+        const xml = await selected.text();
+        if (/<!DOCTYPE/i.test(xml)) throw new Error('Choose a JUnit report without a document type declaration.');
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        if (doc.querySelector('parsererror') || !['testsuite', 'testsuites'].includes(doc.documentElement.localName)) throw new Error('Expected a JUnit test report.');
+        const cases = [...doc.querySelectorAll('testcase')].map((el) => ({
+          name: el.getAttribute('name'), outcome: el.querySelector('error') ? 'error' : el.querySelector('failure') ? 'failed' : el.querySelector('skipped') ? 'skipped' : 'passed',
+        }));
+        D.mobileReports = await api('POST', 'api/mobile-reports', { platform: selectedPlatform, cases });
+        render(); toast('Mobile test report imported');
+      } catch (err) { status.textContent = err.message; file.value = ''; }
+    } });
+    return h('section', { class: 'card mobile-tests' }, h('h2', {}, 'Mobile test runs'),
+      h('p', { class: 'muted' }, 'Import a JUnit report from Maestro or your test runner. Each platform shows its latest imported run.'),
+      h('div', { class: 'actions' }, platform, file), status,
+      !R.online ? h('p', {}, 'Open the local review server to import a run.') : null,
+      ...Object.entries(D.mobileReports ?? {}).map(([id, report]) => h('details', { open: true },
+        h('summary', {}, `${id === 'ios' ? 'iOS' : 'Android'} · ${report.tests.length} tests · imported ${new Date(report.importedAt).toLocaleString()}`),
+        h('ul', { class: 'list' }, report.tests.map((t) => h('li', {}, h('strong', {}, t.name), h('span', {}, t.outcome),
+          ['failed', 'error'].includes(t.outcome) ? h('button', { class: 'btn sm', onclick: () => openComposer({ screen: 'mobile/' + id }, null, {
+            initialKind: 'fix', evidence: { message: t.name + ' — ' + t.outcome, capturedAt: report.importedAt },
+          }) }, 'Request a fix') : null))))));
+  }
+
   function viewFlows() {
     const f = curFlow();
-    if (!f) return [header('Journeys'), workspacePage(h('div', { class: 'empty' }, h('div', { class: 'big' }, icon('flows')), 'No journeys recorded. Add a journey to your project config, then run ', h('code', {}, 'clearview flows'), '.'))];
+    if (!f) return [header('Journeys'), workspacePage(mobileTestPanel(), h('div', { class: 'empty' }, h('div', { class: 'big' }, icon('flows')), 'No journeys recorded. Add a journey to your project config, then run ', h('code', {}, 'clearview flows'), '.'))];
     const st = f.steps[S.step];
     const bar = header(f.name, 'Journeys', [
       M.flows.length > 1 ? h('select', { class: 'btn', 'aria-label': 'Journey', onchange: (e) => go({ flow: Number(e.target.value), step: 0 }) }, M.flows.map((x, i) => h('option', { value: i, selected: i === S.flow }, x.name))) : null,
@@ -593,7 +702,7 @@
     const right = h('div', {});
     if (st) {
       right.append(h('h2', { style: { margin: '0 0 8px', fontSize: '15px' } }, `Step ${st.n} · ${st.name}`), findingsStrip(st));
-      if (S.explain) right.append(explainBox(S.explain, st));
+      if (S.explain) right.append(explainBox(S.explain, st, { flow: f.id, step: st.n }));
       right.append(h('div', { style: { marginTop: '10px' } }, shotView(st.file, `${f.name} step ${st.n}`, { flow: f.id, step: st.n }, st.device === 'phone')));
     }
     inner.append(tabs('Journey view', [['recording', 'Recording'], ['requests', 'Requests']], S.flowTab, 'journey-content', (flowTab) => go({ flowTab })));
@@ -606,6 +715,7 @@
     const list = R.comments.filter((c) => c.flow === f.id);
     if (list.length) inner.append(h('div', { class: 'card' }, h('h2', {}, 'Notes on this journey'), h('div', { style: { display: 'grid', gap: '8px', marginTop: '8px' } }, list.map((c) => noteCard(c, { where: true })))));
     page.append(inner);
+    inner.append(mobileTestPanel());
     return [bar, page];
   }
   function journeyRequests(step) {
@@ -642,11 +752,11 @@
     if (!H) { inner.append(h('div', { class: 'card empty' }, 'No health check yet. Run ', h('code', {}, 'clearview audit'), '.')); return [bar, page]; }
     const col = (v) => (v >= 90 ? 'var(--ok)' : v >= 70 ? 'var(--warn)' : 'var(--bad)');
     inner.append(h('div', { class: 'card hero' },
-      h('div', { class: 'ring', style: { '--v': H.overall, '--c': col(H.overall) } }, h('div', {}, h('b', {}, H.overall), h('span', {}, 'of 100'))),
+      h('div', { class: 'ring', style: { '--v': H.overall, '--c': col(H.overall) } }, h('div', {}, h('b', {}, H.overall ?? '—'), h('span', {}, H.overall == null ? 'Unmeasured' : 'of 100'))),
       h('div', { class: 'summary' }, summaryLines(H).map((l) => h('p', {}, l)))));
     const names = { works: 'Pages work', phone: 'Fits phones', speed: 'Speed', access: 'Accessibility', security: 'Security', coverage: 'Checked' };
     inner.append(h('div', { class: 'card' }, h('h2', {}, 'Scores'), h('p', { class: 'sub' }, 'Each out of 100. Higher is better.'),
-      h('div', { class: 'scores' }, Object.entries(H.scores).map(([k, v]) => h('div', { class: 'score' }, h('div', { class: 'l' }, names[k] ?? k), h('div', { class: 'v', style: { color: col(v) } }, v), h('div', { class: 'bar2' }, h('i', { style: { width: v + '%', background: col(v) } })), h('div', { class: 'h' }, D.scoreHelp?.[k] ?? ''))))));
+      h('div', { class: 'scores' }, Object.entries(H.scores).map(([k, v]) => h('div', { class: 'score' }, h('div', { class: 'l' }, names[k] ?? k), h('div', { class: 'v', style: { color: v == null ? 'var(--muted)' : col(v) } }, v ?? 'Unmeasured'), h('div', { class: 'bar2' }, h('i', { style: { width: (v ?? 0) + '%', background: col(v) } })), h('div', { class: 'h' }, D.scoreHelp?.[k] ?? ''))))));
     const counts = Object.entries(H.counts).sort((a, b) => b[1] - a[1]);
     if (counts.length) {
       const card = h('div', { class: 'card' }, h('h2', {}, 'What to fix'), h('p', { class: 'sub' }, 'Most common first. Use the Issues filter in Pages to find affected pages.'));
@@ -674,8 +784,7 @@
     return [bar, page];
   }
   function summaryLines(H) {
-    const g = H.scores.works < 100 && H.overall >= 75 ? 'mostly working, but some pages are broken' : H.overall >= 90 ? 'in great shape' : H.overall >= 75 ? 'in good shape, with a few things to fix' : H.overall >= 50 ? 'working, with several things worth fixing' : 'in need of attention';
-    const out = [`${D.project} is ${g}.`];
+    const out = [H.overall == null ? 'Capture screens to get an overall score.' : `Measured areas averaged ${H.overall}/100.`];
     const top = Object.entries(H.counts).sort((a, b) => b[1] - a[1]).slice(0, 3);
     if (top.length) out.push(`Most common: ${top.map(([k, n]) => `${title(k).toLowerCase()} (${n})`).join(', ')}.`);
     if (H.secrets?.findings.length) out.push(`${plural(H.secrets.findings.length, 'possible secret')} in the code. Check these first.`);
@@ -844,16 +953,106 @@
           render();
         }, { 'data-focus': 'task-owner-' + c.id }), h('span', { class: 'kind' }, kindLabel(c.kind)), c.blockedBy ? h('span', {}, 'Waiting for an asset') : null),
         followingLines.length ? [h('h3', {}, firstLine), h('p', {}, followingLines.join('\n'))] : h('p', {}, firstLine),
-        h('div', { class: 'meta' }, h('a', { href: '#', onclick: (e) => { e.preventDefault(); jump(c); } }, whereLabel(c))),
+        h('div', { class: 'meta' }, s || c.flow ? h('a', { href: '#', onclick: (e) => { e.preventDefault(); jump(c); } }, whereLabel(c)) : c.screen),
+        c.attachments?.length ? h('div', { class: 'att' }, c.attachments.map((a, i) => h('a', { href: attUrl(a), target: '_blank' }, h('img', { src: attUrl(a), alt: `Open attachment ${i + 1} for ${firstLine}`, loading: 'lazy' })))) : null,
+        c.asset ? h('div', { class: 'asset-result' },
+          h('small', {}, c.asset.format.toUpperCase(), ' · ', (D.assetModels ?? []).find((m) => m.id === c.asset.model)?.label ?? 'Assigned agent'),
+          c.generatedAsset ? h('a', { class: 'btn sm', href: attUrl(c.generatedAsset), download: '' }, 'Download ' + c.asset.format.toUpperCase()) : null,
+          c.generatedAsset && c.asset.format === 'png' ? h('img', { src: attUrl(c.generatedAsset), alt: 'Generated asset for ' + firstLine, loading: 'lazy' }) : null,
+          R.online && c.asset.model && !c.generatedAsset && st !== 'done' ? h('button', { class: 'btn sm', onclick: async (e) => {
+            const btn = e.currentTarget; btn.disabled = true;
+            try {
+              const updated = await api('POST', 'api/assets/' + encodeURIComponent(c.id) + '/' + (c.generationJob ? 'collect' : 'generate'), {});
+              Object.assign(c, updated); render(); toast(updated.generatedAsset ? 'Asset ready for review' : 'Job queued in ComfyUI');
+            } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+          } }, c.generationJob ? 'Check generated result' : 'Generate asset') : null) : null,
+        (c.baseline || c.preview) ? h('details', { class: 'task-comparison' }, h('summary', {}, 'Compare captures'),
+          h('div', { class: 'compare-grid' }, [['At review', c.baseline?.file], c.preview ? ['Staged preview', c.preview.file] : ['Latest capture', s?.shots?.[c.device]?.file]].map(([label, src]) =>
+            h('figure', {}, h('figcaption', {}, label), src ? h('a', { href: src, target: '_blank' }, h('img', { src, alt: label, loading: 'lazy' })) : h('span', {}, 'Unavailable'))))) : null,
         c.outputs?.length ? h('div', { class: 'meta' }, 'Delivered: ', c.outputs.map((o) => o.split('/').pop()).join(', ')) : null,
+        h('details', { class: 'prototype-guide' }, h('summary', {}, 'Prototype separately'),
+          commandBlock('Start preview from the current commit', 'clearview prototype start ' + c.id),
+          c.device && s ? commandBlock('Compare staged capture', 'clearview prototype compare ' + c.id) : null,
+          commandBlock('Review preview commits', 'clearview prototype inspect ' + c.id)),
         h('div', { class: 'actions' },
           st === 'review' ? h('button', { class: 'btn sm primary', onclick: async () => { await patchNote(c, { status: 'resolved' }); render(); } }, 'Looks good') : null,
           st === 'review' ? h('button', { class: 'btn sm', onclick: async () => { const t = prompt('What still needs to change?'); if (t) { await patchNote(c, { status: 'open', reply: t, author: R.author || null }); render(); } } }, 'Not yet') : null,
           st === 'done' ? h('button', { class: 'btn sm', onclick: async () => { await patchNote(c, { status: 'open' }); render(); } }, 'Reopen') : null,
+          R.online ? h('button', { class: 'btn sm', onclick: async () => {
+            try {
+              const { text } = await api('GET', 'api/briefs/' + encodeURIComponent(c.id));
+              const dialog = h('dialog', { class: 'composer brief-dialog', 'aria-label': 'Agent brief', onclose: () => dialog.remove() },
+                h('h2', {}, 'Agent brief'), h('pre', {}, text), h('div', { class: 'actions' },
+                  h('button', { class: 'btn', onclick: () => copyText(text) }, 'Copy brief'),
+                  h('button', { class: 'btn', onclick: () => dialog.close() }, 'Close')));
+              document.body.append(dialog); dialog.showModal();
+            } catch (error) { toast(error.message); }
+          } }, 'View brief') : null,
           !S.simple ? h('button', { class: 'btn sm ghost', title: 'Copy the command that prints this brief', onclick: () => navigator.clipboard?.writeText(`clearview tasks brief ${c.id}`).then(() => toast('Copied')) }, icon('copy'), c.id) : null)));
   }
 
   // ---------- References and integrations ----------
+  const referenceKey = 'reference-picks:' + D.project;
+  const chosenReferences = () => store.get(referenceKey, []).filter((item) => typeof item.url === 'string' && item.url.startsWith('https://'));
+  function referenceLab() {
+    let picks = chosenReferences();
+    let remote = [], section = 'All sections', previews = store.get('reference-previews', false);
+    const catalog = D.research.sections ?? [];
+    const grid = h('div', { class: 'reference-grid' });
+    const selected = h('div', { class: 'reference-picks' });
+    const status = h('p', { role: 'status', class: 'muted' });
+    const term = h('input', { type: 'search', maxlength: 120, required: true, placeholder: 'Pricing, onboarding, product hero…', 'aria-label': 'Section to search' });
+    const pick = (item) => {
+      picks = picks.some((p) => p.url === item.url) ? picks.filter((p) => p.url !== item.url) : [...picks, { name: item.name, provider: item.provider, url: item.url }];
+      store.set(referenceKey, picks); paint();
+    };
+    const paint = () => {
+      const focus = document.activeElement?.dataset.refUrl;
+      const items = [...remote, ...catalog].filter((r) => section === 'All sections' || section === r.section);
+      grid.replaceChildren(...items.map((r) => {
+        const on = picks.some((item) => item.url === r.url);
+        const preview = previews && (r.image || r.frame) ? h('div', { class: 'source-preview', inert: true },
+          r.image ? h('img', { src: r.image, loading: 'lazy', alt: '', referrerpolicy: 'no-referrer' }) :
+          h('iframe', { src: r.frame, loading: 'lazy', sandbox: 'allow-scripts', referrerpolicy: 'no-referrer', title: r.name, tabindex: '-1' })) : null;
+        return h('article', { class: 'source-item' }, preview, h('small', {}, r.provider, ' · ', r.section),
+          h('h3', {}, h('a', { href: r.url, target: '_blank', rel: 'noreferrer' }, r.name, icon('ext'))),
+          h('button', { class: 'btn sm', 'data-ref-url': r.url, 'aria-pressed': String(on), 'aria-label': 'Select ' + r.name, onclick: () => pick(r) }, icon(on ? 'check' : 'plus'), on ? 'Selected' : 'Select'));
+      }));
+      selected.replaceChildren(h('h3', {}, 'Selected references (' + picks.length + ')'),
+        ...picks.map((p) => h('button', { class: 'chip-btn ref-chip', 'aria-label': 'Remove ' + p.name, onclick: () => pick(p) }, p.name, icon('close'))),
+        h('button', { class: 'btn primary', onclick: () => assetComposer(picks) }, 'Create an asset'),
+        picks.length && screens.length ? h('select', { 'aria-label': 'Target screen for references', onchange: (e) => { S.researchScreen = e.target.value; paint(); } },
+          screens.map((s) => h('option', { value: s.id, selected: s.id === (S.researchScreen ?? cur()?.id) }, s.name))) : null,
+        picks.length && screens.length ? h('button', { class: 'btn', onclick: () => {
+          const screen = screens.find((entry) => entry.id === S.researchScreen) ?? cur() ?? screens[0];
+          const device = Object.keys(screen.shots)[0];
+          openComposer({ screen: screen.id, device }, screen.shots[device]?.file, { initialKind: 'design', initialLinks: picks.map((p) => p.url) });
+        } }, 'Use for ' + (screens.find((entry) => entry.id === S.researchScreen)?.name ?? cur()?.name ?? screens[0]?.name)) : null);
+      if (focus) grid.querySelector('[data-ref-url="' + CSS.escape(focus) + '"]')?.focus();
+    };
+    const filter = h('select', { 'aria-label': 'Section type', onchange: (e) => { section = e.target.value; paint(); } },
+      ['All sections', ...new Set(catalog.map((r) => r.section)), 'Pattern'].map((v) => h('option', {}, v)));
+    const load = h('button', { class: 'btn', 'aria-pressed': String(previews), onclick: () => {
+      previews = !previews; store.set('reference-previews', previews); load.setAttribute('aria-pressed', String(previews)); load.textContent = previews ? 'Hide online previews' : 'Load online previews'; paint();
+    } }, previews ? 'Hide online previews' : 'Load online previews');
+    const search = h('button', { type: 'submit', class: 'btn', disabled: !R.online }, 'Search WordPress.org');
+    paint();
+    return h('section', { class: 'card reference-lab' }, h('div', { class: 'section-head' }, h('h2', {}, 'Section library'), filter),
+      h('form', { class: 'lab-search', onsubmit: async (e) => {
+        e.preventDefault(); if (search.disabled) return;
+        search.disabled = true; status.textContent = 'Searching the public pattern directory…';
+        try { remote = await api('POST', 'api/reference-search', { query: term.value.trim() }); section = 'Pattern'; filter.value = section; paint(); status.textContent = plural(remote.length, 'matching pattern'); }
+        catch (err) { status.textContent = err.message; }
+        finally { search.disabled = !R.online; }
+      } }, term, search, load),
+      h('p', { class: 'muted' }, 'Previews load from the original publisher. WordPress patterns open on their source page.'),
+      status, selected, grid);
+  }
+
+  function assetComposer(picks = []) {
+    openComposer({ screen: 'project/assets' }, null, { initialKind: 'asset', assetRequest: true, initialLinks: picks.map((p) => p.url) });
+  }
+
   function viewReferences() {
     const choices = h('select', { id: 'research-screen', required: true, onchange: (e) => { S.researchScreen = e.target.value; } },
       h('option', { value: '' }, 'Choose a screen'), screens.map((s) => h('option', { value: s.id, selected: s.id === S.researchScreen }, `${s.app} / ${s.name}`)));
@@ -874,12 +1073,12 @@
             const screen = screens.find(({ id }) => id === S.researchScreen);
             if (!screen) return;
             const device = Object.keys(screen.shots).find((id) => screen.shots[id].file) ?? Object.keys(screen.shots)[0];
-            openComposer({ screen: screen.id, device }, screen.shots[device]?.file, { initialText: brief, initialKind: 'design' });
+            openComposer({ screen: screen.id, device }, screen.shots[device]?.file, { initialText: brief, initialKind: 'design', initialLinks: chosenReferences().map((r) => r.url) });
           } }, icon('plus'), 'Create research task')));
       result.hidden = false;
     };
     if (S.query) update(S.query); else result.hidden = true;
-    return [header('References'), workspacePage(h('section', { class: 'card research-start' },
+    return [header('Reference lab'), workspacePage(referenceLab(),h('section', { class: 'card research-start' },
       h('h2', {}, 'Find examples for a specific change'),
       h('form', { class: 'research-form', onsubmit: (e) => {
         e.preventDefault();
@@ -906,11 +1105,13 @@
       h('label', {}, 'Agent ID', h('input', { name: 'id', required: true, maxlength: 30, pattern: '[a-z][a-z0-9\\-]{0,29}', placeholder: 'design-reviewer' })),
       h('label', {}, 'Strengths', h('input', { name: 'strengths', maxlength: 240, placeholder: 'Example: component audits' })),
       h('button', { class: 'btn primary', type: 'submit', disabled: !R.online }, icon('plus'), 'Register agent')));
-    return [header('Integrations'), workspacePage(!R.online ? h('div', { class: 'offline board-offline' }, 'Run clearview serve to edit routing or copy a setup snippet with your project path.') : null,
+    return [header('Integrations', D.project, h('button', { class: 'btn primary', onclick: () => openComposer({ screen: 'project/settings' }, null, { initialKind: 'fix' }) }, 'Request a settings change')), workspacePage(!R.online ? h('div', { class: 'offline board-offline' }, 'Run clearview serve to edit routing or copy a setup snippet with your project path.') : null,
       h('section', { class: 'card routing-card' }, h('h2', {}, 'Task routing'), h('p', { class: 'sub' }, 'Clear View uses the note type to recommend an owner. Change the default here or pick a different owner on an individual task.'),
         h('div', { class: 'routing-list' }, KINDS.map(([kind, label, help]) => h('div', { class: 'routing-row' }, h('div', {}, h('strong', {}, label), h('small', {}, help)),
           ownerPicker(D.roleMap[kind], `${label} owner`, (owner) => save({ kind, owner }, 'Routing saved'), { disabled: !R.online, 'data-focus': 'routing-' + kind })))), feedback),
       registration,
+      h('details', { class: 'card' }, h('summary', {}, 'Tools used by this project'),
+        h('dl', { class: 'tool-inventory' }, (D.tools ?? []).map(([name, usage]) => h('div', {}, h('dt', {}, name), h('dd', {}, usage))))),
       h('section', {}, h('div', { class: 'section-head' }, h('h2', {}, 'Connect an agent')),
         h('p', { class: 'muted' }, 'Install Clear View in the agent’s environment. Copy the snippet into its MCP settings, then use the agent’s ID to claim tasks.'),
         h('div', { class: 'connector-grid' }, (D.connectors ?? []).map(({ id, name, location, snippet }) => h('details', { class: 'card connector' },
@@ -999,5 +1200,23 @@
   mobile.addEventListener('change', (e) => { if (!e.matches && S.menu) go({ menu: false, settings: false }); });
   applyTheme();
   readHash();
-  loadReview().then(() => render());
+  const idleOverview = () => R.online && !document.hidden && S.view === 'overview' && !S.settings && !S.menu &&
+    !document.querySelector('dialog[open]') && document.activeElement === document.body;
+  let checking = false;
+  async function refreshOverview() {
+    if (checking || !idleOverview()) return;
+    checking = true;
+    try {
+      const response = await fetch('revision.json', { cache: 'no-store' });
+      if (response.ok && (await response.json()).generatedAt !== D.generatedAt && idleOverview()) location.reload();
+    } catch { /* Keep the current capture while the server is unavailable. */ }
+    finally { checking = false; }
+  }
+  loadReview().then(() => {
+    render();
+    if (R.online) {
+      setInterval(refreshOverview, 15000);
+      document.addEventListener('visibilitychange', refreshOverview);
+    }
+  });
 })();

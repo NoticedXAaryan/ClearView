@@ -38,9 +38,12 @@ export function watchPage(page, config, origin) {
 
 /** Inspect the rendered page: error text, sideways overflow (with the widest offenders) and the heading. */
 export async function inspectPage(page, config) {
-  return page.evaluate(({ errorText, checkOverflow }) => {
+  return page.evaluate(({ errorText, errorTextScope, checkOverflow }) => {
     const text = (document.body?.innerText ?? '').slice(0, 20000);
-    const errorHit = errorText.find((t) => text.includes(t)) ?? null;
+    const surfaces = [text.split('\n')[0], ...[...document.querySelectorAll('h1,h2,[role="alert"]')]
+      .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden').map((el) => el.innerText.trim())];
+    const errorHit = errorText.find((phrase) => errorTextScope === 'body' ? text.includes(phrase) :
+      surfaces.some((value) => value === phrase || value.startsWith(phrase + ':') || value.startsWith(phrase + ' /'))) ?? null;
     const vw = document.documentElement.clientWidth;
     const overflowPx = Math.max(0, document.documentElement.scrollWidth - vw);
     const offenders = [];
@@ -60,11 +63,12 @@ export async function inspectPage(page, config) {
       title: document.title,
       heading: (h?.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 80),
       errorHit,
+      overflowChecked: Boolean(checkOverflow),
       overflowPx: checkOverflow ? overflowPx : 0,
       offenders,
       height: document.documentElement.scrollHeight,
     };
-  }, { errorText: config.checks.errorText, checkOverflow: config.checks.overflow }).catch(() => ({ title: '', heading: '', errorHit: null, overflowPx: 0, offenders: [], height: 0 }));
+  }, { errorText: config.checks.errorText, errorTextScope: config.checks.errorTextScope, checkOverflow: config.checks.overflow }).catch(() => ({ title: '', heading: '', errorHit: null, overflowPx: 0, offenders: [], height: 0 }));
 }
 
 /**

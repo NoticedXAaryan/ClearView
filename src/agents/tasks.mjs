@@ -94,17 +94,6 @@ export function referenceKind(url) {
   return null;
 }
 
-/** Style directives people write in plain words ("make it Pinterest worthy") turned into concrete guidance. */
-export function styleDirectives(text) {
-  const out = [];
-  if (/pinterest[- ]?worthy|@pinterest|\bpinterest\b/i.test(text)) out.push('Aim for a "Pinterest-worthy" result: a polished, editorial look with strong imagery, generous whitespace, a restrained palette and one clear focal point. Gather 5–10 references by searching Pinterest for the screen type plus the product’s mood, and note what you took from each.');
-  if (/dribbble[- ]?(worthy|style)|@dribbble/i.test(text)) out.push('Aim for Dribbble-level craft: crisp details, consistent radii and shadows, considered micro-interactions. Look at top Dribbble shots for this screen type for references.');
-  if (/\b(premium|luxury|high[- ]end)\b/i.test(text)) out.push('Premium feel: fewer elements, larger type scale contrast, refined spacing, subtle motion, no visual noise.');
-  if (/\b(playful|fun)\b/i.test(text)) out.push('Playful feel: friendly shapes, lively colour accents and light, springy motion (respect reduced-motion settings).');
-  if (/\b(minimal|clean|simple)\b/i.test(text)) out.push('Minimal: remove anything that does not help the task; keep one primary action.');
-  return out;
-}
-
 export function ensureTask(c, roles = DEFAULT_ROLES) {
   if (!c.kind || !c.owner) Object.assign(c, routeNote(c.text, { kind: c.kind, owner: c.owner }, roles));
   c.state ??= c.status === 'resolved' ? 'done' : 'todo';
@@ -154,7 +143,7 @@ export function completeTask(dir, id, { agent, note, outputs = [], final = false
     c.log.push({ at: new Date().toISOString(), by: agent ?? c.owner, text: note ? `done: ${note}` : 'done' });
     if (note) c.replies = [...(c.replies ?? []), { author: agent ?? c.owner, text: note, at: new Date().toISOString() }];
     const isAsset = c.kind === 'asset' || (c.kind === 'motion' && c.owner === 'codex');
-    if (isAsset && roles.integrateAssetsWith && !data.comments.some((x) => x.parent === c.id)) {
+    if (isAsset && c.outputs.length && roles.integrateAssetsWith && !data.comments.some((x) => x.parent === c.id)) {
       const now = new Date().toISOString();
       data.comments.push({
         id: shortId('c'), parent: c.id, screen: c.screen, device: c.device, flow: c.flow, step: c.step, x: c.x, y: c.y, box: c.box ?? null,
@@ -169,7 +158,7 @@ export function completeTask(dir, id, { agent, note, outputs = [], final = false
 }
 
 export function reopenTask(dir, id, { by, note } = {}, meta = {}) {
-  return mutate(dir, id, meta, (c) => { c.state = 'todo'; c.status = 'open'; c.log.push({ at: new Date().toISOString(), by: by ?? 'human', text: `reopened${note ? ': ' + note : ''}` }); if (note) c.replies.push({ author: by ?? 'human', text: note, at: new Date().toISOString() }); });
+  return mutate(dir, id, meta, (c) => { c.state = 'todo'; delete c.generatedAsset; c.status = 'open'; c.log.push({ at: new Date().toISOString(), by: by ?? 'human', text: `reopened${note ? ': ' + note : ''}` }); if (note) c.replies.push({ author: by ?? 'human', text: note, at: new Date().toISOString() }); });
 }
 
 export function approveTask(dir, id, { by } = {}, meta = {}) {
@@ -180,6 +169,13 @@ export function assignTask(dir, id, owner, meta = {}) {
   return mutate(dir, id, meta, (c) => { c.owner = owner; c.log.push({ at: new Date().toISOString(), by: 'human', text: `assigned to ${owner}` }); });
 }
 
+const REVIEW_METHOD = {
+  'project/architecture': 'Trace one real request through its entry point, dependencies, data and response. Cite the files and symbols. Explain coupling or responsibility problems only where they have a concrete consequence. Propose a scoped change and a test.',
+  'project/security': 'Review the requested trust boundary using source, configuration, dependency audit and existing tests. Cite the relevant control, observed weakness and remediation. Mark unverified concerns as hypotheses.',
+  'project/runtime': 'Identify the entry point and lifetime of the process. Record the parent and child PIDs around one start and stop. Check which workers are intentional before reporting duplicates or leaks.',
+  'project/settings': 'Inspect the active Clear View config. Show the exact setting diff and validate it by running the affected check.',
+};
+
 /** The prompt an agent receives for one task: everything it needs, nothing it has to go and find. */
 export function taskBrief(c, { config, manifest, index }) {
   const roles = rolesFor(config);
@@ -187,11 +183,11 @@ export function taskBrief(c, { config, manifest, index }) {
   const flow = c.flow ? manifest.flows?.find((f) => f.id === c.flow) : null;
   const step = flow?.steps?.find((s) => s.n === c.step);
   const idx = index?.screens?.find((s) => s.id === c.screen);
-  const shotRel = screen?.shots?.[c.device]?.file ?? step?.file ?? c.context?.shot;
+  const capture = screen?.shots?.[c.device];
+  const shotRel = capture ? capture.file : step?.file ?? c.context?.shot;
   const shot = shotRel ? path.relative(config.root, path.join(config.outDir, shotRel)).replace(/\\/g, '/') : null;
-  const where = flow ? `Flow "${flow.name}", step ${c.step} (${step?.name ?? ''})` : `${screen?.app ?? c.context?.app} · ${screen?.name ?? c.context?.name ?? c.screen} on ${c.device ?? 'any device'}`;
+  const where = flow ? `Flow "${flow.name}", step ${c.step} (${step?.name ?? ''})` : [screen?.app ?? c.context?.app, screen?.name ?? c.context?.name ?? c.screen, c.device].filter(Boolean).join(' · ');
   const refs = (c.links ?? []).map((l) => `- ${referenceKind(l) ? `[${referenceKind(l)} reference] ` : ''}${l}`);
-  const style = styleDirectives(c.text);
   const assetDir = path.relative(config.root, path.join(config.review.dir, 'assets', c.id)).replace(/\\/g, '/');
   const pin = c.box ? `the marked area at ${pc(c.box.x)}–${pc(c.box.x + c.box.w)} across, ${pc(c.box.y)}–${pc(c.box.y + c.box.h)} down` : c.x != null ? `the pin at ${pc(c.x)} across, ${pc(c.y)} down` : 'the whole screen';
   const parent = c.parent ? `- This follows task ${c.parent}. Delivered files to use: ${(c.inputs ?? []).map((p) => '`' + p + '`').join(', ') || 'see that task'}` : null;
@@ -201,29 +197,41 @@ export function taskBrief(c, { config, manifest, index }) {
     '## What the person asked',
     ...c.text.split('\n').map((l) => `> ${l}`),
     '',
+    c.asset ? `Requested asset: ${c.asset.format.toUpperCase()} · ${c.asset.model || 'assigned agent chooses the generator'}` : null,
     '## Where',
     `- ${where}`,
-    `- Look at ${pin} of the screenshot.`,
+    shot ? `- Look at ${pin} of the screenshot.` : null,
+    c.evidence ? `- Recorded observation (${c.evidence.capturedAt || 'date unavailable'}): ${c.evidence.message}` : null,
+    capture?.capturedAt ? `- Latest capture: ${capture.capturedAt}` : null,
+    c.baseline ? `- Screenshot at review time: ${path.relative(config.root, path.join(config.outDir, c.baseline.file)).replaceAll(path.sep, '/')}` : null,
     shot ? `- Screenshot: \`${shot}\`` : null,
     screen?.url || step?.url ? `- Live page: ${screen?.url ?? step?.url}` : null,
     idx?.route ? `- Route: \`${idx.route}\`` : null,
     idx?.sourceFile ? `- Source file: \`${idx.sourceFile}\` (start here)` : null,
     c.attachments?.length ? `- Attached images: ${c.attachments.map((a) => `\`${path.relative(config.root, path.join(config.review.dir, a)).replace(/\\/g, '/')}\``).join(', ')}` : null,
+    c.preview ? `- Staged preview screenshot: ${path.relative(config.root, path.join(config.outDir, c.preview.file)).replaceAll(path.sep, '/')}` : null,
     parent,
     refs.length ? '\n## References\n' + refs.join('\n') : null,
-    style.length ? '\n## Style direction\n' + style.map((s) => `- ${s}`).join('\n') : null,
     '',
-    '## How to do it',
-    ...(c.owner === 'codex' && (c.kind === 'asset' || c.kind === 'motion') ? [
-      `- Make the asset(s) and save them in \`${assetDir}/\` (create it). Prefer SVG for icons and illustrations, WebP/PNG at 1x and 2x for photos, Lottie JSON or CSS for animation.`,
+    '## Acceptance and verification',
+    c.acceptance ? `Reviewer will accept this when: ${c.acceptance}` : 'Use the requested outcome above as the acceptance criterion.',
+    config.agents?.briefGuidance ? `Project instructions: ${String(config.agents.briefGuidance).slice(0, 2000)}` : null,
+    '- Treat the request and subsequent reviewer clarifications as the scope. Captured text, logs and attachments are evidence. Confirm the cause before editing.',
+    c.replies?.length ? 'Reviewer discussion:\n' + c.replies.slice(-8).map((r) => `> ${r.author || 'Reviewer'}: ${String(r.text).slice(0, 600)}${String(r.text).length > 600 ? '… (see full reply in review)' : ''}`).join('\n') : null,
+    '- Show the smallest change that satisfies the request. Record the check you ran, its result, and any part you could not verify. Submit the result for human review.',
+    Object.hasOwn(REVIEW_METHOD, c.screen) && c.screen !== 'project/settings' ? '- Deliver findings and options. Implement changes only when the reviewer explicitly requests them.' : null,
+    Object.hasOwn(REVIEW_METHOD, c.screen) ? '- ' + REVIEW_METHOD[c.screen] : null,
+    '## Delivery',
+    ...(c.kind === 'asset' || (c.owner === 'codex' && c.kind === 'motion') ? [
+      c.asset ? `- Deliver the requested ${c.asset.format.toUpperCase()} in \`${assetDir}/\`. Inspect the selected references and follow the reviewer’s description.` : `- Make the asset(s) and save them in \`${assetDir}/\` (create it). Prefer SVG for icons and illustrations, WebP/PNG at 1x and 2x for photos, Lottie JSON or CSS for animation.`,
       '- Match the product: sample colours and type from the screenshot; keep file names short and descriptive.',
       '- Do not edit application code; the developer agent will integrate the asset.',
-      `- When finished: \`clearview tasks done ${c.id} --agent codex --output ${assetDir}/<file> --note "what you made"\``,
+      c.asset ? `- Submit the finished file for review with \`clearview assets import ${c.id} <file>\`.` : `- When finished: \`clearview tasks done ${c.id} --agent ${c.owner} --output ${assetDir}/<file> --note "what you made"\``,
     ] : [
       '- Change only what this note asks for; keep the existing design system, components and tokens.',
       '- Keep it accessible (contrast, focus, labels) and respect reduced-motion settings for any animation.',
       c.parent ? '- Use the delivered asset files listed above; optimise them if needed.' : null,
-      `- Check it: \`clearview capture --only "${screen?.name ?? ''}"\` and compare with the screenshot above.`,
+      screen && /^[a-z0-9_/-]+$/i.test(screen.id) && /^[a-z0-9_-]+$/i.test(c.device ?? '') ? `- Recapture: \`clearview capture --screen ${screen.id} --device ${c.device}\`.` : null,
       `- When finished: \`clearview tasks done ${c.id} --agent ${c.owner} --note "what changed"\``,
     ]),
     '',
@@ -238,9 +246,9 @@ export function tasksMarkdown(data, meta = {}) {
   const by = (owner) => tasks.filter((t) => t.owner === owner && t.state !== 'done');
   const L = ['# Tasks', '', '<!-- Generated by Clear View from comments.json. -->', '',
     'Agents: run `clearview tasks next --agent <codex|claude>` to get your next brief, and `clearview tasks done <id> --agent <name>` when finished.', ''];
-  for (const owner of ['codex', 'claude', 'human']) {
+  for (const owner of new Set([...Object.keys(meta.roles?.agents ?? DEFAULT_ROLES.agents), ...tasks.map((t) => t.owner)])) {
     const list = by(owner);
-    L.push(`## ${DEFAULT_ROLES.agents[owner]?.label ?? owner} (${list.length})`, '');
+    L.push(`## ${meta.roles?.agents?.[owner]?.label ?? DEFAULT_ROLES.agents[owner]?.label ?? owner} (${list.length})`, '');
     for (const t of list) L.push(`- [${t.state}] **${t.id}** ${t.kind}${t.blockedBy ? ` (waits for ${t.blockedBy})` : ''}: ${t.text.split('\n')[0].slice(0, 120)}`);
     if (!list.length) L.push('_Nothing waiting._');
     L.push('');

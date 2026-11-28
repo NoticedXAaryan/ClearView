@@ -1,20 +1,17 @@
 # Clear View brand
 
-Clear View helps people inspect a product, point to a specific issue and describe what should change.
+The mark pairs an observing eye with an upper lid that sweeps back into two wing feathers. Cassandra’s eye motif informed the idea of observation. Hermes’s wings informed the asymmetric silhouette. A cut amber glint keeps the iris legible at navigation and favicon sizes. Use **Clear View** as the wordmark.
 
-## Mark
+Midnight indigo (#18213A) anchors navigation. Warm paper (#F4F3EF) and soft white (#FFFEFA) frame screenshots. Amber (#F6BC62) identifies primary actions and the wing. Dark copper (#824516) gives links contrast on light surfaces. The dark theme uses a blue-black canvas and amber highlights.
 
-The gallery mark frames a second, smaller view of the same screen. A single point marks the spot under review. The broad shapes keep the mark legible at favicon size and alongside the Clear View wordmark.
+The reusable [vector mark](../src/gallery/client/icon.svg) appears in the navigation, browser tab and standalone app manifest. [Apache Cassandra](https://cassandra.apache.org/) · [Hermes in the Gulbenkian collection](https://gulbenkian.pt/museu/en/olympic-gods-in-the-gulbenkian-collection/hermes/)
 
-The SVG is `src/gallery/client/icon.svg`. Aubergine (#27182F), pale lilac (#F5EEFF) and a periwinkle-to-magenta accent define the mark. Light surfaces are pale lilac and dark surfaces are graphite violet. Clay (#A64B32) identifies annotations. The same mark works in both themes.
+Raster exports are available at [192 pixels](../src/gallery/client/icon-192.png) and [512 pixels](../src/gallery/client/icon-512.png).
 
-The Overview uses [original generated glass-pane artwork](../src/gallery/client/workspace-art.webp). The [visual study](internal/visual-study.md) records the concepts and prompts.
+## Project page mark
 
-## Future assets
+The [project page artwork](assets/winged-eye.png) is a refinement of the original icon made with the built-in image generator. The eye retains its solid diamond pupil. A narrow cut follows the amber wing tip. Display the 384-pixel export at 124 CSS pixels on the repository homepage.
 
-- App icon master at 1024 px and exports at 512, 256, 128, 64, 32 and 16 px.
-- Standalone SVG marks in full colour, white and black. Horizontal and stacked wordmarks in light and dark versions. Use the name “Clear View” with a space.
-- A 32 px PNG favicon to accompany the gallery SVG.
-- A 1280 × 640 GitHub preview with “See every screen. Point at what should change.”
+Generation prompt:
 
-Put finished assets in `assets/brand/`.
+> Edit the attached ORIGINAL Clear View app icon with the restraint of a Swiss identity designer. This is a close refinement: keep the original rounded midnight-indigo app tile, exact almond eye silhouette, single indigo iris with solid amber diamond, and the recognizable continuous rising amber brow-wing on the upper right. One intentional addition only: carve a single slender tapered negative-space slit in the amber near the wingtip, to articulate one elegant secondary feather. Refine the curvature and optical spacing like a premium contemporary software identity. Flat solid inks: navy #18213A, cream #FFF2DC, honey #F6BC62. Spacious precisely balanced centered emblem on square tile, consistent radius corners. It must be bold, quiet, immediately legible at 24 px, a near sibling of the supplied logo. No illustration, texture, engraving, feathers with veins, compass, radial lines, metallic effects, shading, gradients, gloss, stars, letters or mockup. Deliver a single finished app icon, tile fills image edge-to-edge, transparent outside rounded corners.

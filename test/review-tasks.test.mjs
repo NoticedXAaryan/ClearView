@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addComment, updateComment, deleteComment, addAttachment, loadReview, importComments } from '../src/review/store.mjs';
-import { routeNote, nextTask, startTask, completeTask, approveTask, reopenTask, taskBrief, styleDirectives, referenceKind, listTasks } from '../src/agents/tasks.mjs';
+import { routeNote, nextTask, startTask, completeTask, approveTask, reopenTask, taskBrief, referenceKind, listTasks } from '../src/agents/tasks.mjs';
 import { normalizeConfig } from '../src/config.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clearview-'));
@@ -46,7 +46,6 @@ test('notes route to the right agent from words, tags and mentions', () => {
   assert.deepEqual(routeNote('anything #idea'), { kind: 'idea', owner: 'human' });
   assert.equal(referenceKind('https://www.pinterest.com/pin/1/'), 'Pinterest');
   assert.equal(referenceKind('https://dribbble.com/shots/1'), 'Dribbble');
-  assert.ok(styleDirectives('make it pinterest worthy')[0].includes('Pinterest'));
 });
 
 test('the Codex → Claude pipeline: asset delivery opens a linked integration task', () => {
@@ -79,7 +78,7 @@ test('briefs include where to look, references, style direction and the hand-bac
   const manifest = { screens: [{ id: 'web/home', app: 'Web', name: 'Home', url: 'http://x/', shots: { desktop: { file: 'shots/web/home-desktop.png' } } }], flows: [] };
   const c = addComment(dir, { screen: 'web/home', device: 'desktop', x: 0.25, y: 0.5, text: 'New hero image, make it Pinterest worthy', links: ['https://pin.it/abc'] });
   const brief = taskBrief(c, { config, manifest, index: { screens: [{ id: 'web/home', route: '/', sourceFile: 'web/app/page.tsx' }] } });
-  for (const part of ['for Codex (asset)', '25% across', 'web/app/page.tsx', '[Pinterest reference]', 'Pinterest-worthy', `clearview tasks done ${c.id} --agent codex`]) assert.ok(brief.includes(part), part);
+  for (const part of ['for Codex (asset)', '25% across', 'web/app/page.tsx', '[Pinterest reference]', 'make it Pinterest worthy', `clearview tasks done ${c.id} --agent codex`]) assert.ok(brief.includes(part), part);
 });
 
 test('browser exports merge without duplicates', () => {

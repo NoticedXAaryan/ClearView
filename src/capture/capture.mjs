@@ -109,10 +109,11 @@ async function captureScreen(ctx, screen, device, config) {
   const measured = navError ? { perf: null, a11y: null, headers: null, meta: null, links: [] } : await measurePage(page, response, config);
   issues.push(...measurementIssues(measured, config));
   const shot = {
-    file: fs.existsSync(abs) ? file : null,
+    file: navError ? null : file,
     status, finalUrl: page.url(), title: inspection.title, heading: inspection.heading,
     issues, capturedAt: new Date().toISOString(),
     viewport: config.devices[device].viewport,
+    overflowChecked: !navError && inspection.overflowChecked === true,
     ...measured,
   };
   // Plugins can add their own findings for each screen.

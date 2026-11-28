@@ -17,6 +17,9 @@ importers:
       playwright:
         specifier: ^1.56.0
         version: 1.65.1
+      robots-parser:
+        specifier: 3.1.2
+        version: 3.1.2
       yaml:
         specifier: ^2.8.1
         version: 2.9.1
@@ -448,6 +451,10 @@ packages:
   postgres-interval@1.2.0:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
+
+  robots-parser@3.1.2:
+    resolution: {integrity: sha512-smea6j7PZr2EACspuJLX6wlA1OfRSYcLjmMPiQOttvXaSjju8NLfi5xScYYM2tqz0011OUOYO+QDiLD1Z53UgA==}
+    engines: {node: '>=10.0.0'}
 
   robust-predicates@3.0.3:
     resolution: {integrity: sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==}
@@ -980,6 +987,8 @@ snapshots:
     dependencies:
       xtend: 4.0.2
     optional: true
+
+  robots-parser@3.1.2: {}
 
   robust-predicates@3.0.3: {}
 

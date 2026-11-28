@@ -1,9 +1,14 @@
+import { readCrawlerPolicy } from '../analyze/crawler-policy.mjs';
 // Build the static review gallery: index.html + data.js + assets/ inside the output folder.
 // Opens straight from disk; `clearview serve` adds saving comments into the repo.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readSearchPerformance } from '../analyze/search-performance.mjs';
+import { assetModels } from '../agents/assets.mjs';
+import { SECTION_REFERENCES } from '../agents/section-references.mjs';
+import { mobileReports } from '../analyze/mobile.mjs';
 import { loadManifest } from '../capture/capture.mjs';
 import { writeCoverage } from '../coverage.mjs';
 import { loadReview } from '../review/store.mjs';
@@ -26,7 +31,7 @@ export function mermaidAsset() {
       const candidate = path.join(dir, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js');
       if (fs.existsSync(candidate)) return candidate;
     }
-    throw new Error('Could not find the mermaid package. Reinstall Clear View (npm install clear-view).');
+    throw new Error('Could not find the mermaid package. Reinstall Clear View using the project’s getting-started guide.');
   }
 }
 
@@ -44,8 +49,9 @@ export function buildGallery(config) {
   fs.mkdirSync(assets, { recursive: true });
   fs.copyFileSync(path.join(here, 'client', 'app.js'), path.join(assets, 'app.js'));
   fs.copyFileSync(path.join(here, 'client', 'app.css'), path.join(assets, 'app.css'));
-  fs.copyFileSync(path.join(here, 'client', 'icon.svg'), path.join(assets, 'icon.svg'));
-  fs.copyFileSync(path.join(here, 'client', 'workspace-art.webp'), path.join(assets, 'workspace-art.webp'));
+  for (const icon of ['icon.svg', 'icon-192.png', 'icon-512.png']) {
+    fs.copyFileSync(path.join(here, 'client', icon), path.join(assets, icon));
+  }
   {
     const src = mermaidAsset();
     const dest = path.join(assets, 'mermaid.min.js');
@@ -63,6 +69,21 @@ export function buildGallery(config) {
     deviceInfo,
     appOrder: config.apps.map((a) => a.id),
     manifest,
+    mobileReports: mobileReports(config),
+    searchPerformance: readSearchPerformance(config),
+    crawlerPolicy: readCrawlerPolicy(config),
+    tools: [
+      ['Playwright', 'Browser captures and recorded journeys'],
+      ['axe-core', config.checks?.a11y === false ? 'Disabled in this config' : 'Accessibility checks during capture'],
+      ['Mermaid', 'Renders diagrams when a map is opened'],
+      ['robots-parser', 'Matches Googlebot and ChatGPT Search rules from a supplied robots.txt'],
+      ['YAML', 'Reads infrastructure configuration'],
+      ['PostgreSQL driver', 'Optional, for configured PostgreSQL database readers'],
+      ['Git', 'Local prototype worktrees and tracked-file auditing'],
+      ['ADB / Xcode Simulator', 'Optional live captures for Android / iOS'],
+      ['Maestro / JUnit', 'Imports results from your existing mobile test runner'],
+      ...(config.plugins ?? []).map((plugin) => [typeof plugin === 'string' ? path.basename(plugin) : plugin.name ?? 'Custom plugin', 'Configured project plugin']),
+    ],
     coverage,
     map,
     review,
@@ -72,17 +93,23 @@ export function buildGallery(config) {
     scoreHelp: SCORE_HELP,
     agents: roles.agents,
     roleMap: roles.roles,
+    assetModels: assetModels(config),
     noteRules: KIND_WORDS.map(([kind, pattern]) => [kind, pattern.source]),
     connectors: CONNECTORS.map((connector) => ({ ...connector, snippet: connectionSnippet(connector.id) })),
-    research: { sources: REFERENCE_SOURCES, guidance: RESEARCH_GUIDANCE, lazywebMcp: LAZYWEB_MCP },
+    research: { sections: SECTION_REFERENCES, sources: REFERENCE_SOURCES, guidance: RESEARCH_GUIDANCE, lazywebMcp: LAZYWEB_MCP },
     author: config.review.author,
     reviewPath: toPosix(path.relative(config.root, config.review.dir)) || '.',
     reviewRel: toPosix(path.relative(config.outDir, config.review.dir)) || '.',
   };
   writeText(path.join(config.outDir, 'data.js'), `window.CLEARVIEW = ${inlineJson(data)};\n`);
+  writeText(path.join(config.outDir, 'manifest.webmanifest'), JSON.stringify({
+    name: config.name + ' · Clear View', short_name: 'Clear View', start_url: './', scope: './', display: 'standalone',
+    background_color: '#f4f3ef', theme_color: '#18213a', icons: [192, 512].map((size) => ({ src: `assets/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })).concat({ src: 'assets/icon.svg', sizes: 'any', type: 'image/svg+xml' }),
+  }));
   writeText(path.join(config.outDir, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(config.name)} · Clear View</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#18213a">
 <link rel="stylesheet" href="assets/app.css">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <script>try{const t=JSON.parse(localStorage.getItem("clearview:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>
@@ -93,5 +120,6 @@ export function buildGallery(config) {
 <script src="assets/app.js"></script>
 </body></html>
 `);
+  writeText(path.join(config.outDir, 'revision.json'), JSON.stringify({ generatedAt: data.generatedAt }));
   return { file: path.join(config.outDir, 'index.html'), screens: manifest.screens.length, flows: manifest.flows?.length ?? 0, coverage };
 }

@@ -1,6 +1,6 @@
 {
   "name": "clear-view",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "See every screen of your web product, point at what should change, and let AI agents (Codex, Claude Code) do it. Screenshots, health checks, maps and an agent task pipeline.",
   "type": "module",
   "license": "MIT",
@@ -51,6 +51,7 @@
     "axe-core": "^4.14.1",
     "mermaid": "^11.12.0",
     "playwright": "^1.56.0",
+    "robots-parser": "3.1.2",
     "yaml": "^2.8.1"
   },
   "optionalDependencies": {

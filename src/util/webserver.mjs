@@ -9,22 +9,40 @@ async function up(url) {
 export async function startWebServers(config) {
   const list = [config.webServer ?? []].flat();
   const started = [];
-  for (const ws of list) {
-    if (await up(ws.url)) { if (ws.reuseExisting !== false) { log(`  web server already running at ${ws.url}`); continue; } throw new Error(`${ws.url} is already in use`); }
-    log(`  starting: ${ws.command}`);
-    const child = spawn(ws.command, { cwd: ws.cwd ?? config.baseDir, shell: true, stdio: ws.stdio ?? 'ignore', env: { ...process.env, ...(ws.env ?? {}) } });
-    started.push(child);
-    const deadline = Date.now() + (ws.timeoutMs ?? 120000);
-    while (!(await up(ws.url))) {
-      if (child.exitCode != null) throw new Error(`web server exited early: ${ws.command}`);
-      if (Date.now() > deadline) throw new Error(`timed out waiting for ${ws.url}`);
-      await sleep(400);
-    }
-  }
-  return async () => {
-    for (const child of started) {
-      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-      else child.kill('SIGTERM');
+  const stop = async () => {
+    for (const child of started.splice(0).reverse()) {
+      if (!child.pid || child.exitCode !== null || child.signalCode) continue;
+      if (process.platform === 'win32') {
+        await new Promise((resolve, reject) => {
+          const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+          killer.once('error', reject);
+          killer.once('close', resolve);
+        });
+      } else {
+        try { process.kill(-child.pid, 'SIGTERM'); }
+        catch (error) { if (error.code !== 'ESRCH') throw error; }
+      }
     }
   };
+  try {
+    for (const ws of list) {
+      if (await up(ws.url)) { if (ws.reuseExisting !== false) { log(`  web server already running at ${ws.url}`); continue; } throw new Error(`${ws.url} is already in use`); }
+      log(`  starting: ${ws.command}`);
+      const child = spawn(ws.command, { cwd: ws.cwd ?? config.baseDir, shell: true, detached: process.platform !== 'win32', windowsHide: true, stdio: ws.stdio ?? 'ignore', env: { ...process.env, ...(ws.env ?? {}) } });
+      let startError;
+      child.once('error', (error) => { startError = error; });
+      started.push(child);
+      const deadline = Date.now() + (ws.timeoutMs ?? 120000);
+      while (!(await up(ws.url))) {
+        if (startError) throw startError;
+        if (child.exitCode != null || child.signalCode) throw new Error(`web server exited early: ${ws.command}`);
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${ws.url}`);
+        await sleep(400);
+      }
+    }
+    return stop;
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }

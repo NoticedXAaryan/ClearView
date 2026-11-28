@@ -1,5 +1,7 @@
 # Clear View documentation
 
+- [Reference lab and asset generators](reference-lab.md)
+- [From finding to reviewed change](project-review.md)
 - [Getting started](getting-started.md)
 - [Plain-language guide](simple-guide.md) — no technical background needed
 - [Using the gallery](gallery.md)

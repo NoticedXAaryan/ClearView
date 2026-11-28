@@ -15,7 +15,8 @@
 ## Later
 - Figma and Penpot import of design frames to compare with live screens.
 - Lighthouse plugin for deeper performance audits.
-- Watch mode: recapture changed routes when files change.
+- Extend the explicit single-file watcher to shared components after the project can establish which routes import them.
+- For native Android journeys, import screenshots and step names from a project-owned instrumented test run. UI Automator exposes screen stability, element lookup and screenshots. Keep ADB for ad hoc reviews. Playwright currently labels its Android support experimental and emphasizes Chrome and WebView. [UI Automator](https://developer.android.com/training/testing/other-components/ui-automator) · [Playwright Android](https://playwright.dev/docs/api/class-android)
 
 ## Not planned
 - A cloud service run by us, telemetry, or anything that sends user data off their machine by default.

@@ -1,3 +1,4 @@
+import { inspectCrawlerPolicy } from './analyze/crawler-policy.mjs';
 // Command-line interface. `clearview help` for usage. With no command, Clear View does the sensible thing:
 // sets the project up if needed, then runs everything and opens the review gallery.
 import fs from 'node:fs';
@@ -5,16 +6,22 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, findConfig } from './config.mjs';
 import { planAll, capture, loadManifest } from './capture/capture.mjs';
+import { watchSource } from './capture/watch.mjs';
+import { attachMobileScreen } from './capture/android.mjs';
 import { runFlows } from './capture/flows.mjs';
 import { buildGallery } from './gallery/build.mjs';
+import { importSearchPerformance } from './analyze/search-performance.mjs';
+import { inspectProcesses } from './analyze/processes.mjs';
+import { runAsset } from './agents/assets.mjs';
+import { prototype } from './review/prototype.mjs';
 import { serve } from './review/server.mjs';
 import { buildMap } from './map/index.mjs';
 import { computeCoverage, coverageMarkdown } from './coverage.mjs';
 import { exportImages, exportPdf, exportOpenDesign } from './export/index.mjs';
 import { loadReview, addComment, updateComment, importComments, saveReview } from './review/store.mjs';
 import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, rolesFor, updateAgentRouting } from './agents/tasks.mjs';
-import { CONNECTORS, connectionSnippet, LAZYWEB_MCP, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from './agents/integrations.mjs';
-import { DEVICE_PRESETS } from './capture/presets.mjs';
+import { CONNECTORS, connectionSnippet, setupConnection, LAZYWEB_MCP, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from './agents/integrations.mjs';
+import { DEVICE_PRESETS, forCaptureDevice } from './capture/presets.mjs';
 import { runMcp } from './agents/mcp.mjs';
 import { audit, plainSummary } from './analyze/audit.mjs';
 import { stress } from './analyze/stress.mjs';
@@ -35,6 +42,7 @@ Start here
 
 Look
   capture                   screenshot every page on every device, with checks
+  watch <file> --screen <id> --device <name>  refresh one capture when a source file changes
   flows                     record scripted journeys (step screenshots + video)
   trace "<journey>"          inspect recorded actions and request timing
   settings [--only <name>]  list project setting names and locations
@@ -44,6 +52,13 @@ Look
   build                     rebuild the gallery from what was captured
   serve                     open the gallery and save notes into the repo
   discover                  list the pages found in the code
+  ios <task-id>             attach an iOS Simulator display or --png <file>
+  android <task-id>         attach the current Android display (--serial <device> or --png <file>)
+  assets generate|collect|import <task-id> [file]   run the configured asset model or retrieve its output
+  prototype start|compare|inspect|apply <task-id> [commit|all]  review changes in a Git worktree
+  crawler-policy <robots.txt> [--app id]   check Googlebot and OAI-SearchBot rules
+  search-performance <Pages.csv> --from YYYY-MM-DD --to YYYY-MM-DD [--app id]
+  processes <pid>           show a running app and its children (--json for evidence)
   devices                   list additional capture presets
 
 Work with AI agents
@@ -70,6 +85,7 @@ function opts(argv) {
   return parseArgs({
     args: argv, allowPositionals: true, strict: false,
     options: {
+      connect: { type: 'string' }, from: { type: 'string' }, png: { type: 'string' }, serial: { type: 'string' },
       config: { type: 'string', short: 'c' }, app: { type: 'string' }, device: { type: 'string' }, only: { type: 'string' }, flow: { type: 'string' },
       port: { type: 'string' }, project: { type: 'string' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' }, open: { type: 'boolean' },
       screen: { type: 'string' }, x: { type: 'string' }, y: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, author: { type: 'string' },
@@ -85,25 +101,26 @@ const meta = (config) => ({ manifest: loadManifest(config), roles: rolesFor(conf
 
 async function up(config, o) {
   const stop = await startWebServers(config);
+  let health;
   try {
     console.log('1/5  Capturing every page…');
     await capture(config, o);
     if (config.flows.length) { console.log('2/5  Recording flows…'); await runFlows(config, { only: o.flow }); }
+    console.log('3/5  Mapping data and infrastructure…');
+    if (config.map !== false) await buildMap(config);
+    console.log('4/5  Checking health…');
+    health = await audit(config, { deps: !o['no-deps'] });
   } finally { await stop(); }
-  console.log('3/5  Mapping data and infrastructure…');
-  if (config.map !== false) await buildMap(config);
-  console.log('4/5  Checking health…');
-  const health = await audit(config, { deps: !o['no-deps'] });
   console.log('5/5  Building the gallery…');
   const r = buildGallery(config);
   await runHook(config, 'afterBuild', { outDir: config.outDir });
   console.log('\n' + plainSummary(health).join('\n'));
   if (o['no-serve']) { console.log(`\nGallery: ${r.file}`); return 0; }
-  return serveCmd(config, o);
+  return serveCmd(config, o, { built: true });
 }
 
-async function serveCmd(config, o) {
-  buildGallery(config);
+async function serveCmd(config, o, { built = false } = {}) {
+  if (!built) buildGallery(config);
   const { url } = await serve(config, { port: Number(o.port ?? 6450), meta: () => meta(config) });
   console.log(`\nClear View is open at ${url}\nNotes you leave are saved in ${toPosix(path.relative(process.cwd(), config.review.dir)) || '.'}/. Press Ctrl+C to stop.`);
   return new Promise(() => {});
@@ -112,6 +129,15 @@ async function serveCmd(config, o) {
 export async function main(argv = process.argv.slice(2)) {
   const { values: o, positionals: [cmd, sub, ...rest] } = opts(argv);
   if (cmd === 'help' || o.help) { console.log(HELP); return 0; }
+  if (cmd === 'processes') {
+    const snapshot = inspectProcesses(sub);
+    if (o.json) console.log(JSON.stringify(snapshot, null, 2));
+    else {
+      console.log(`${snapshot.processes.length} processes observed at ${snapshot.sampledAt}`);
+      for (const row of snapshot.processes) console.log(`${'  '.repeat(row.depth)}${row.name} (PID ${row.pid})`);
+    }
+    return 0;
+  }
   if (cmd === 'devices') {
     if (o.json) console.log(JSON.stringify(DEVICE_PRESETS, null, 2));
     else for (const [id, d] of Object.entries(DEVICE_PRESETS)) console.log(`${id.padEnd(17)} ${d.label}  ${d.viewport.width} × ${d.viewport.height}`);
@@ -133,10 +159,14 @@ export async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   if (cmd === 'setup' || cmd === 'init' || (!cmd && !o.config && !findConfig())) {
+    if (o.connect && !['codex', 'claude', 'cursor'].includes(o.connect)) throw new Error('Choose codex, claude or cursor with --connect.');
+    if (o.agent && !CONNECTORS.some((c) => c.id === o.agent)) throw new Error('Choose a supported MCP client with --agent.');
     const r = setup(process.cwd(), { agents: o.agents, force: o.force });
     console.log(r.created ? `Wrote ${path.basename(r.file)} with ${r.apps.length} app(s): ${r.apps.map((a) => `${a.name} (:${a.port})`).join(', ') || 'none found, edit the file'}.` : `${path.basename(r.file)} already exists (use --force to rewrite).`);
     if (r.dbs.length) console.log(`Found database schemas: ${r.dbs.map((d) => d.file ?? d.dir).join(', ')}`);
     if (r.ignored.length) console.log(`Added to .gitignore: ${r.ignored.join(', ')}`);
+    if (o.connect) console.log(setupConnection(o.connect, r.file));
+    if (o.agent) console.log(connectionSnippet(o.agent, r.file));
     if (r.docs.length) console.log(`Added Clear View notes for agents to ${r.docs.join(' and ')}.`);
     console.log('\nNext: start your app, then run  clearview up');
     return 0;
@@ -147,6 +177,56 @@ export async function main(argv = process.argv.slice(2)) {
       const client = CONNECTORS.find(({ id }) => id === (sub ?? 'mcp'));
       if (!client) { console.error('Choose codex, claude, antigravity, cursor or mcp.'); return 2; }
       console.log(connectionSnippet(client.id, config.file));
+      return 0;
+    }
+    case 'crawler-policy': {
+      const count = inspectCrawlerPolicy(config, sub, o.app);
+      buildGallery(config);
+      console.log(`Checked the supplied robots.txt against ${count} captured screens.`);
+      return 0;
+    }
+    case 'search-performance': {
+      const count = importSearchPerformance(config, sub, o);
+      buildGallery(config);
+      console.log(`Imported Google Search performance for ${count} captured screens.`);
+      return 0;
+    }
+    case 'assets': {
+      const task = await runAsset(config, rest[0], sub, meta(config), rest[1]);
+      console.log(task.generatedAsset ?? 'Generation queued. Use assets collect ' + task.id + ' to retrieve the result.');
+      return 0;
+    }
+    case 'prototype': console.log(prototype(config, sub, rest[0], rest[1])); return 0;
+    case 'watch': {
+      if (!sub || !o.screen || !o.device) throw new Error('Use watch <source-file> --screen <screen-id> --device <name>.');
+      forCaptureDevice(config, o.device);
+      const target = planAll(config, o).flatMap(({ screens }) => screens).find((s) => s.id === o.screen);
+      if (!target || (target.devices && !target.devices.includes(o.device))) throw new Error('Unknown screen or unsupported device for this screen.');
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      process.on('SIGINT', cancel);
+      process.on('SIGTERM', cancel);
+      try {
+        const stop = await startWebServers(config);
+        try {
+          await watchSource(sub, async () => {
+            const result = await capture(config, o);
+            if (!result.count) throw new Error('No capture matched this screen and device.');
+            await runHook(config, 'afterCapture', { manifest: result.manifest });
+            buildGallery(config);
+            console.log(`Updated ${o.screen} on ${o.device}.`);
+          }, { signal: controller.signal });
+        } finally { await stop(); }
+      } finally {
+        process.off('SIGINT', cancel);
+        process.off('SIGTERM', cancel);
+      }
+      return 0;
+    }
+    case 'ios':
+    case 'android': {
+      const task = attachMobileScreen(config, sub, cmd, o, meta(config));
+      console.log(task.attachments.at(-1));
       return 0;
     }
     case 'up': return up(config, o);

@@ -47,6 +47,8 @@ Note: `{ id, screen | flow+step, device, x, y | box: { x, y, w, h }, text, autho
 
 - `config.mjs`: `normalizeConfig` fills defaults; `resolveSecret` handles `{ env }`, `{ file, key }`, functions and strings.
 - `discover/index.mjs`: pure functions over the file system; `planScreens` merges discovered routes with config screens and applies `params` (global or per-pattern), `public`, `exclude`.
+- `capture/watch.mjs` observes one source file and serializes targeted recaptures. The gallery publishes `revision.json` after a build so an idle served Overview can refresh.
+- `capture/android.mjs` attaches a PNG from an authorized ADB display or local file to an existing task.
 - `capture/browser.mjs`: launches Chromium (falls back to installed Chrome), builds contexts per device, signs in (form, script, storageState) with one retry.
 - `capture/checks.mjs` + `analyze/page.mjs`: findings from the response, DOM, console, network, Performance API and axe-core.
 - `capture/flows.mjs`: runs user flows with `step`, `click` and `openPage`, records video and stores step times. `capture/journey-trace.mjs` attaches action and same-origin request metadata to each step.
@@ -57,3 +59,5 @@ Note: `{ id, screen | flow+step, device, x, y | box: { x, y, w, h }, text, autho
 - `gallery/build.mjs`: writes `data.js` (`window.CLEARVIEW = …`, safely inlined) and copies client assets; `gallery/client/app.js` renders everything with a tiny `h()` helper.
 - `review/server.mjs`: static files, notes, routing and one-screen captures. The server uses a host allow-list and checks request origins before writes. Media routes use path containment and support video ranges.
 - `plugins.mjs`: loads plugin modules/objects, runs hooks, exposes plugin commands.
+
+Review notes can include captured evidence, acceptance checks, baseline and preview image references, asset settings and generation results. Uncommitted screenshots are deduplicated under `.clearview/baselines/`. Optional mobile, crawler-policy and Search Console reports live in the output directory. Named local asset adapters and Git prototype commands run only on explicit requests.

@@ -86,6 +86,8 @@ export function normalizeConfig(config, baseDir = process.cwd(), file = null) {
     flows: config.flows ?? [],
     capture: { settleMs: 1200, timeoutMs: 60000, fullPage: true, concurrency: 1, ...(config.capture ?? {}) },
     checks: {
+      ...config.checks,
+      errorTextScope: config.checks?.errorTextScope ?? (config.checks?.errorText ? 'body' : 'error-surface'),
       errorText: config.checks?.errorText ?? DEFAULT_ERROR_TEXT,
       ignoreConsole: config.checks?.ignoreConsole ?? [],
       ignoreRequests: config.checks?.ignoreRequests ?? [],

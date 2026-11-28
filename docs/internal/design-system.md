@@ -4,15 +4,15 @@ The gallery uses plain browser CSS and JavaScript in `src/gallery/client/`. The 
 
 ## Colour and typography
 
-- Light mode uses pale lilac surfaces with dark plum text. Dark mode uses graphite violet. The navigation rail stays aubergine.
-- Lilac marks primary actions and selection. Clay identifies screenshot annotations. Health and task states use labels alongside colour.
-- Spectral gradients distinguish overview cards. Original generated artwork stays behind a dark scrim. Captures and data cards use quieter backgrounds.
+- Light mode uses warm paper surfaces and ink text. Dark mode uses blue-black. The rail is indigo in both themes.
+- Amber marks primary actions and selection. Clay identifies screenshot annotations. Health and task states use labels alongside colour.
+- The Overview uses an evidence list and a compact project status column. Captures with findings appear first.
 - Bahnschrift with system fallbacks carries headings. The rest of the interface uses system sans serif. Monospace is reserved for paths, commands and measurements.
-- The Clear View mark layers two screen shapes around a review point. The same mark appears on the rail and in the favicon.
+- The Clear View mark pairs a faceted iris with a winged upper lid. The same mark appears on the rail and in the favicon.
 
 ## Layout and interaction
 
-- The sidebar groups the workspace and collaboration views. On narrow screens it opens from the navigation button and closes with Escape or the backdrop.
+- On desktop the rail can expand, collapse to labelled icons or hide entirely. The header restores it and the choice persists. The sidebar groups the workspace and collaboration views. On narrow screens it opens from the navigation button and closes with Escape or the backdrop.
 - The Overview leads with a concrete project status and then shows real captures. The screenshot library is searchable from the main column on every viewport.
 - Screen tabs use arrow keys and preserve their state in the URL. Device controls stay above the screen. Page notes sit alongside the capture when there is room and underneath it on narrower screens.
 - Add note works from the keyboard and the screenshot accepts points and areas. Both paths use the same dialog. Optional settings sit behind a disclosure.

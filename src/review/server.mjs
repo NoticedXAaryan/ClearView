@@ -4,14 +4,17 @@ import http from 'node:http';
 import path from 'node:path';
 import { capture, loadManifest } from '../capture/capture.mjs';
 import { forCaptureDevice } from '../capture/presets.mjs';
+import { mobileReports, saveMobileReport } from '../analyze/mobile.mjs';
 import { buildGallery } from '../gallery/build.mjs';
 import { startWebServers } from '../util/webserver.mjs';
 import { addAttachment, addComment, deleteComment, loadReview, updateComment, MAX_ATTACHMENT_BYTES } from './store.mjs';
-import { toPosix } from '../util/common.mjs';
-import { ensureTask, rolesFor, updateAgentRouting } from '../agents/tasks.mjs';
+import { toPosix, readJson } from '../util/common.mjs';
+import { taskBrief, ensureTask, rolesFor, updateAgentRouting } from '../agents/tasks.mjs';
+import { runAsset } from '../agents/assets.mjs';
+import { findPublicPatterns } from '../agents/section-references.mjs';
 import { CONNECTORS, connectionSnippet } from '../agents/integrations.mjs';
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+const TYPES = { '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webm': 'video/webm', '.mp4': 'video/mp4', '.md': 'text/markdown; charset=utf-8', '.pdf': 'application/pdf' };
 
 function readBody(req, limit) {
@@ -59,8 +62,31 @@ export function createServer(config, { meta: metaFn } = {}) {
         // Same-origin only: reject cross-site writes from other pages open in the browser.
         const origin = req.headers.origin;
         if (req.method !== 'GET' && origin && new URL(origin).host !== req.headers.host) return json(res, 403, { error: 'cross-origin request refused' });
+        const assetAction = p.match(/^\/api\/assets\/([a-zA-Z0-9_-]+)\/(generate|collect)$/);
+        if (assetAction && req.method === 'POST') {
+          if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { error: 'Send JSON.' });
+          return json(res, 200, await runAsset(config, assetAction[1], assetAction[2], meta()));
+        }
+        if (p === '/api/reference-search' && req.method === 'POST') {
+          if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { error: 'Send JSON.' });
+          const { query } = JSON.parse(await readBody(req, 2048));
+          return json(res, 200, await findPublicPatterns(query));
+        }
+        if (p === '/api/mobile-reports' && req.method === 'GET') return json(res, 200, mobileReports(config));
+        if (p === '/api/mobile-reports' && req.method === 'POST') {
+          if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { error: 'Send JSON.' });
+          const body = JSON.parse(await readBody(req, 1024 * 1024));
+          return json(res, 200, saveMobileReport(config, body));
+        }
         if (p === '/api/health') return json(res, 200, { ok: true, project: config.name });
-        if (p === '/api/review' && req.method === 'GET') { const r = loadReview(config.review.dir); r.comments.forEach((c) => ensureTask(c, meta().roles)); return json(res, 200, r); }
+        if (p === '/api/review' && req.method === 'GET') { const r = loadReview(config.review.dir); const roles = rolesFor(config); r.comments.forEach((c) => ensureTask(c, roles)); return json(res, 200, r); }
+        const brief = p.match(/^\/api\/briefs\/([a-zA-Z0-9_-]+)$/);
+        if (brief && req.method === 'GET') {
+          const note = loadReview(config.review.dir).comments.find((item) => item.id === brief[1]);
+          if (!note) return json(res, 404, { error: 'Task not found.' });
+          ensureTask(note, rolesFor(config));
+          return json(res, 200, { text: taskBrief(note, { config, manifest: loadManifest(config), index: readJson(path.join(config.outDir, 'index.json'), null) }) });
+        }
         if (p === '/api/agents' && req.method === 'GET') return json(res, 200, {
           ...agentSettings(rolesFor(config)),
           connectors: CONNECTORS.map((client) => ({ ...client, snippet: connectionSnippet(client.id, config.file ?? undefined) })),

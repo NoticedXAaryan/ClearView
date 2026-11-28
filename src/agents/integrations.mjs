@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const LAZYWEB_MCP = 'https://www.lazyweb.com/mcp';
@@ -26,3 +28,18 @@ export const REFERENCE_SOURCES = [
 ];
 
 export const RESEARCH_GUIDANCE = 'Find 3–5 useful examples using Lazyweb if connected, and sources such as Pinterest, Dribbble or Behance. Include original source links, explain the pattern each example demonstrates and propose one concrete change that fits this screen. Check keyboard access, contrast and small-screen behaviour.';
+
+
+export function setupConnection(client, configFile) {
+  const local = { codex: '.codex/config.toml', claude: '.mcp.json', cursor: '.cursor/mcp.json' }[client];
+  if (!local || typeof local !== 'string') throw new Error('Choose codex, claude or cursor.');
+  const destination = path.join(path.dirname(configFile), local);
+  const snippet = connectionSnippet(client, configFile);
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  try { fs.writeFileSync(destination, snippet + '\n', { flag: 'wx' }); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    return `Add this entry to the existing ${local}:\n${snippet}`;
+  }
+  return `Wrote ${local}. Open the project in ${client} and enable the local MCP server to use Clear View.`;
+}

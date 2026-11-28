@@ -51,7 +51,7 @@ export function writeAgentIndex(config, { manifest, review, map, health }) {
     const open = review.comments.filter((c) => c.screen === s.id && c.status !== 'resolved').map((c) => c.id);
     return {
       id: s.id, app: s.app, name: s.name, url: s.url, route: s.pattern ?? s.path, sourceFile,
-      shots: Object.fromEntries(Object.entries(s.shots).map(([d, sh]) => [d, rel(path.join(config.outDir, sh.file ?? ''))])),
+      shots: Object.fromEntries(Object.entries(s.shots).map(([d, sh]) => [d, sh.file ? rel(path.join(config.outDir, sh.file)) : null])),
       findings: [...new Set(Object.values(s.shots).flatMap((sh) => (sh.issues ?? []).filter((i) => i.severity !== 'info').map((i) => i.kind)))],
       timing: Object.fromEntries(Object.entries(s.shots).map(([d, sh]) => [d, sh.perf?.lcp ?? sh.perf?.load ?? null])),
       openTasks: open,

@@ -69,7 +69,8 @@ export function auditDependencies(root) {
   const r = spawnSync(tool, args, { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
   try {
     const j = JSON.parse(r.stdout.trim().split('\n').filter((l) => l.startsWith('{')).pop() ?? r.stdout);
-    const counts = j.metadata?.vulnerabilities ?? j.data?.vulnerabilities ?? {};
+    const counts = j.metadata?.vulnerabilities ?? j.data?.vulnerabilities;
+    if (!counts || !['critical', 'high', 'moderate', 'low'].every((k) => Number.isInteger(counts[k]))) return { tool, note: 'Package audit returned no vulnerability counts.' };
     const advisories = Object.values(j.advisories ?? {}).map((a) => ({ module: a.module_name, severity: a.severity, title: a.title, url: a.url }))
       .concat(Object.values(j.vulnerabilities ?? {}).map((v) => ({ module: v.name, severity: v.severity, title: (v.via ?? []).map((x) => x.title ?? x).filter((x) => typeof x === 'string').join('; ').slice(0, 160), url: (v.via ?? []).find((x) => x.url)?.url })));
     return { tool, counts: { critical: counts.critical ?? 0, high: counts.high ?? 0, moderate: counts.moderate ?? 0, low: counts.low ?? 0 }, advisories: advisories.slice(0, 50) };
@@ -124,21 +125,22 @@ async function brokenLinks(manifest, { limit = 300 } = {}) {
     }
   }
   const broken = [];
-  let checked = 0;
+  let checked = 0, requested = 0;
   for (const [u, from] of targets) {
-    if (checked >= limit) break;
     if (/\/(logout|sign-?out)\b/i.test(u)) continue; // never follow sign-out links
     let status = known.get(u);
     if (status == null) {
-      checked++;
+      if (requested >= limit) continue;
+      requested++;
       try { status = (await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(8000) })).status; } catch { status = 0; }
     }
+    checked++;
     if (status === 404 || status === 410 || status >= 500 || status === 0) broken.push({ url: u, status, from: [...from].slice(0, 10) });
   }
-  return { checked: targets.size, broken };
+  return { checked, broken };
 }
 
-const pct = (a, b) => (b ? Math.round((a / b) * 100) : 100);
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
 
 export async function audit(config, { deps = true, secrets = true, links = true } = {}) {
   const manifest = loadManifest(config);
@@ -154,18 +156,21 @@ export async function audit(config, { deps = true, secrets = true, links = true 
   const stress = readJson(path.join(config.outDir, 'stress.json'), null);
 
   const has = (shot, kinds) => shot.issues?.some((i) => kinds.includes(i.kind) && i.severity !== 'info');
-  const phoneShots = shots.filter((x) => (config.devices[x.device]?.viewport?.width ?? 1000) < 700);
+  const phoneShots = shots.filter(({ shot, device }) => (shot.viewport?.width ?? config.devices[device]?.viewport?.width) < 700 && shot.overflowChecked === true);
+  const timed = shots.filter(({ shot }) => shot.perf?.load > 0 || shot.perf?.lcp > 0);
+  const accessible = shots.filter(({ shot }) => Array.isArray(shot.a11y));
   const vulnerable = depReport?.counts ? depReport.counts.critical * 10 + depReport.counts.high * 4 + depReport.counts.moderate : 0;
   const siteProblems = site.reduce((n, x) => n + x.problems.length, 0);
   const scores = {
     works: pct(shots.filter((x) => !has(x.shot, ['http', 'error-screen', 'navigation', 'auth'])).length, shots.length),
     phone: pct(phoneShots.filter((x) => !has(x.shot, ['overflow'])).length, phoneShots.length),
-    speed: pct(shots.filter((x) => !has(x.shot, ['slow'])).length, shots.length),
-    access: pct(shots.filter((x) => !has(x.shot, ['a11y'])).length, shots.length),
-    security: Math.max(0, 100 - (secretReport?.findings.length ?? 0) * 15 - vulnerable * 2 - siteProblems * 3),
-    coverage: coverage.totals.percent,
+    speed: pct(timed.filter((x) => !has(x.shot, ['slow'])).length, timed.length),
+    access: pct(accessible.filter((x) => !has(x.shot, ['a11y'])).length, accessible.length),
+    security: (site.length || secretReport?.scanned || depReport?.counts) ? Math.max(0, 100 - (secretReport?.findings.length ?? 0) * 15 - vulnerable * 2 - siteProblems * 3) : null,
+    coverage: coverage.totals.routes ? coverage.totals.percent : null,
   };
-  const overall = Math.round(Object.values(scores).reduce((a, b) => a + b, 0) / Object.keys(scores).length);
+  const measuredScores = Object.values(scores).filter(Number.isFinite);
+  const overall = shots.length && measuredScores.length ? Math.round(measuredScores.reduce((a, b) => a + b, 0) / measuredScores.length) : null;
 
   const counts = {};
   for (const x of shots) for (const i of x.shot.issues ?? []) if (i.severity !== 'info') counts[i.kind] = (counts[i.kind] ?? 0) + 1;
@@ -187,8 +192,7 @@ export async function audit(config, { deps = true, secrets = true, links = true 
 
 export function plainSummary(h) {
   const lines = [];
-  const grade = h.scores.works < 100 && h.overall >= 75 ? 'mostly working, but some pages are broken' : h.overall >= 90 ? 'in great shape' : h.overall >= 75 ? 'in good shape with a few things to fix' : h.overall >= 50 ? 'working, with several things worth fixing' : 'in need of attention';
-  lines.push(`Overall, ${h.project} is ${grade} (${h.overall}/100).`);
+  lines.push(h.overall == null ? 'Capture screens to get an overall score.' : `Measured areas averaged ${h.overall}/100 for ${h.project}.`);
   const top = Object.entries(h.counts).sort((a, b) => b[1] - a[1]).slice(0, 4);
   if (top.length) lines.push(`The most common problems: ${top.map(([k, n]) => `${explain(k).title.toLowerCase()} (${n})`).join(', ')}.`);
   if (h.secrets?.findings.length) lines.push(`${h.secrets.findings.length} possible secret${h.secrets.findings.length === 1 ? '' : 's'} found in the code: check these first.`);
@@ -200,7 +204,7 @@ export function plainSummary(h) {
 
 export function healthMarkdown(h) {
   const L = [`# ${h.project}: health report`, '', ...plainSummary(h), '', '## Scores', '', '| Area | Score | What it means |', '|---|---|---|'];
-  for (const [k, v] of Object.entries(h.scores)) L.push(`| ${k} | ${v}/100 | ${SCORE_HELP[k]} |`);
+  for (const [k, v] of Object.entries(h.scores)) L.push(`| ${k} | ${v == null ? 'Unmeasured' : v + '/100'} | ${SCORE_HELP[k]} |`);
   L.push('', '## Problems by type', '');
   for (const [k, n] of Object.entries(h.counts).sort((a, b) => b[1] - a[1])) L.push(`- **${explain(k).title}** (${n}): ${explain(k).plain} ${explain(k).why}`);
   L.push('', '## Slowest pages', '', '| Page | Device | Main content | Fully loaded | Size |', '|---|---|---|---|---|');

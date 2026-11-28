@@ -45,3 +45,26 @@ Run `clearview help` for the short version. All commands accept `-c, --config <f
 | `clearview export open-design [--project id] [--dry-run]` | Open Design artifacts. |
 
 Environment: `CLEARVIEW_AUTHOR` (name on notes), `CLEARVIEW_QUIET=1` (less output), `CLEARVIEW_DEBUG=1` (stack traces), `OD_BIN`, `OD_ELECTRON`, `OD_DAEMON_URL`.
+
+## Keep a screen current
+
+From your project, run:
+
+```sh
+clearview watch src/settings.tsx --screen web/settings --device phone
+```
+
+Use the ID from the screen index and a device from your config or the presets. Watch captures immediately, then checks that file once per second. Saves during a capture trigger a follow-up. A failed capture retries on the next save. Ctrl+C finishes the active capture and stops the watcher. Use a running development server with hot reload, or configure one under webServer. Watch updates screenshots, per-screen checks and the gallery. The project health report retains the date of its last audit. Run `clearview up` for a fresh project-wide audit. A served, visible Overview checks for a completed gallery build every 15 seconds when focus is on the page body.
+
+## Android screen evidence
+
+Open the app screen you want to review. Create a task with `clearview review add --screen android/settings --text "Check the settings screen"`, or use an existing task. Select the device if several are connected:
+
+```sh
+clearview android <task-id> --serial emulator-5554
+clearview android <task-id> --png settings.png
+```
+
+Live capture uses the Android SDK Platform Tools on PATH and an authorized device. The command reads the current display, including any visible system UI. PNG attachments up to 8 MB live in the review directory and appear in the task brief. Native screen discovery, app builds and native accessibility checks are outside the current Android workflow. [Android Debug Bridge screenshot reference](https://developer.android.com/tools/adb)
+
+See the [project review guide](project-review.md) for client setup, prototype promotion, process inspection, iOS capture and search performance imports.

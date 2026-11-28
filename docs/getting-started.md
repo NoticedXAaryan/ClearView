@@ -10,8 +10,9 @@
 In your project folder:
 
 ```bash
-npx clear-view@latest setup
-npx playwright install chromium
+pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.0/clear-view-0.2.0.tgz playwright@1.65.1
+pnpm exec playwright install chromium
+pnpm exec clearview setup
 ```
 
 `setup` looks through your project for web apps (Next.js, Vite, Astro, SvelteKit, Nuxt, Remix), their ports, database schema files and deploy files, and writes `clearview.config.mjs`. It also adds `.clearview/` and `clearview.secrets.json` to `.gitignore`. Add `--agents` to also write a short Clear View section into `AGENTS.md` and `CLAUDE.md` for your AI agents.
@@ -35,10 +36,10 @@ Set the variables before running (PowerShell: `$env:CLEARVIEW_USER="test@example
 ## 4. Run
 
 ```bash
-npx clear-view up
+pnpm exec clearview up
 ```
 
-Clear View captures every page, records your journeys, maps your system, checks health and opens the gallery at http://localhost:6450. Next time, `npx clear-view up` is all you need. `npx clear-view explain` prints a plain-language summary.
+Clear View captures every page, records your journeys, maps your system, checks health and opens the gallery at http://localhost:6450. Next time, `pnpm exec clearview up` is all you need. `pnpm exec clearview explain` prints a plain-language summary.
 
 ## 5. Leave notes
 

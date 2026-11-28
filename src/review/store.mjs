@@ -10,6 +10,7 @@
 //     "replies": [ { "author": "…", "text": "…", "at": "…" } ],
 //     "context": { "url": "…", "shot": "shots/…png", "app": "Business", "name": "Today" } } ] }
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { readJson, writeJson, writeText, shortId } from '../util/common.mjs';
 import { ensureTask, tasksMarkdown } from '../agents/tasks.mjs';
@@ -59,16 +60,42 @@ export function validateComment(input) {
     box: input.box && typeof input.box === 'object' ? { x: clamp01(input.box.x), y: clamp01(input.box.y), w: clamp01(input.box.w), h: clamp01(input.box.h) } : null,
     kind: ['fix', 'design', 'asset', 'motion', 'copy', 'idea'].includes(input.kind) ? input.kind : undefined,
     owner: input.owner ? String(input.owner).toLowerCase().slice(0, 30) : undefined,
+    ...(input.asset && ['png', 'glb'].includes(input.asset.format) ? { asset: { format: input.asset.format, model: String(input.asset.model ?? '').slice(0, 80) } } : {}),
+    ...(input.acceptance?.trim?.() ? { acceptance: input.acceptance.trim().slice(0, 2000) } : {}),
+    ...(input.evidence?.message ? { evidence: {
+      message: String(input.evidence.message).slice(0, 1500),
+      capturedAt: String(input.evidence.capturedAt || '').slice(0, 40),
+    } } : {}),
     context: input.context && typeof input.context === 'object' ? {
       url: input.context.url ?? null, shot: input.context.shot ?? null, app: input.context.app ?? null, name: input.context.name ?? null,
     } : null,
   };
 }
 
+export function saveSnapshot(sourceRoot, outputRoot, shot) {
+  if (!shot?.file) return null;
+  const root = path.resolve(sourceRoot);
+  const file = path.resolve(root, shot.file);
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return null;
+  const real = fs.realpathSync(file);
+  if (!real.startsWith(fs.realpathSync(root) + path.sep) || !real.endsWith('.png')) return null;
+  const bytes = fs.readFileSync(real);
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  const baseline = `baselines/${hash}.png`;
+  fs.mkdirSync(path.join(outputRoot, 'baselines'), { recursive: true });
+  try { fs.writeFileSync(path.join(outputRoot, baseline), bytes, { flag: 'wx' }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  return { file: baseline, capturedAt: shot.capturedAt ?? null };
+}
+
 export function addComment(dir, input, meta = {}) {
   const data = loadReview(dir);
   const now = new Date().toISOString();
   const comment = ensureTask({ id: shortId('c'), ...validateComment(input), status: 'open', createdAt: now, updatedAt: now, attachments: [], replies: [] }, meta.roles);
+  const shot = meta.manifest?.screens?.find((s) => s.id === comment.screen)?.shots?.[comment.device];
+  const gallery = meta.galleryRel && path.resolve(dir, meta.galleryRel);
+  const baseline = gallery && saveSnapshot(gallery, gallery, shot);
+  if (baseline) comment.baseline = baseline;
   data.comments.push(comment);
   saveReview(dir, data, meta);
   return comment;
@@ -89,7 +116,7 @@ export function updateComment(dir, id, patch, meta = {}) {
   if (patch.kind) c.kind = validateComment({ ...c, kind: patch.kind }).kind ?? c.kind;
   if (patch.owner) c.owner = String(patch.owner).toLowerCase().slice(0, 30);
   if (patch.status === 'resolved') c.state = 'done';
-  if (patch.status === 'open' && ['done', 'review'].includes(c.state)) c.state = 'todo';
+  if (patch.status === 'open' && ['done', 'review'].includes(c.state)) { c.state = 'todo'; delete c.generatedAsset; }
   if (patch.reply) c.replies.push({ author: patch.author ?? null, text: String(patch.reply).slice(0, 10000), at: new Date().toISOString() });
   c.updatedAt = new Date().toISOString();
   saveReview(dir, data, meta);

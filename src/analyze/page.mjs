@@ -45,6 +45,12 @@ export async function measurePage(page, response, config) {
     description: document.querySelector('meta[name=description]')?.content ?? null,
     viewport: !!document.querySelector('meta[name=viewport]'),
     h1: document.querySelectorAll('h1').length,
+    search: {
+      canonicalDeclared: Boolean(document.querySelector('link[rel~="canonical" i][href]')?.getAttribute('href')?.trim()),
+      robotsRestricted: [...document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i]')]
+        .some((tag) => /(?:^|[\s,])(noindex|none)(?:$|[\s,])/i.test(tag.content)),
+      hasText: Boolean(document.body?.innerText.trim()),
+    },
     ogImage: !!document.querySelector('meta[property="og:image"]'),
     imagesWithoutAlt: [...document.images].filter((i) => !i.hasAttribute('alt')).length,
   })).catch(() => null);
@@ -65,6 +71,11 @@ export async function measurePage(page, response, config) {
 
   if (response) {
     const h = await response.allHeaders().catch(() => ({}));
+    if (out.meta?.search) {
+      // Keep only the indexing signal, never the raw response header.
+      out.meta.search.robotsHeader = Boolean(h['x-robots-tag']);
+      out.meta.search.headerDirective = /(?:^|[\s,:])(noindex|none)(?:$|[\s,])/i.test(h['x-robots-tag'] ?? '');
+    }
     out.headers = Object.fromEntries(SECURITY_HEADERS.filter((k) => h[k] != null).map((k) => [k, k === 'set-cookie' ? cookieFlags(h[k]) : String(h[k]).slice(0, 300)]));
   }
 

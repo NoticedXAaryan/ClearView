@@ -31,8 +31,8 @@ clearview review reply c_def456 --text "Which colour should the border be?"
 
 A simple prompt for each agent:
 
-- **Codex:** "Run `npx clear-view tasks next --agent codex`, do exactly what the brief says, then run the `done` command it gives you. Repeat until there is nothing waiting."
-- **Claude Code:** "Run `npx clear-view tasks next --agent claude`, implement the brief, verify with `npx clear-view capture --only "<screen>"`, then run the `done` command. Repeat until there is nothing waiting."
+- **Codex:** "Run `pnpm exec clearview tasks next --agent codex`, do exactly what the brief says, then run the `done` command it gives you. Repeat until there is nothing waiting."
+- **Claude Code:** "Run `pnpm exec clearview tasks next --agent claude`, implement the brief, verify with `pnpm exec clearview capture --only "<screen>"`, then run the `done` command. Repeat until there is nothing waiting."
 
 ## With MCP
 
@@ -45,15 +45,15 @@ For Antigravity, use its MCP settings and claim tasks as `antigravity`. For any 
 **Claude Code**
 
 ```bash
-claude mcp add clearview -- npx clear-view mcp -c /full/path/to/clearview.config.mjs
+claude mcp add clearview -- pnpm exec clearview mcp -c /full/path/to/clearview.config.mjs
 ```
 
 **Codex** (`~/.codex/config.toml`)
 
 ```toml
 [mcp_servers.clearview]
-command = "npx"
-args = ["clear-view", "mcp", "-c", "/full/path/to/clearview.config.mjs"]
+command = "pnpm"
+args = ["exec", "clearview", "mcp", "-c", "/full/path/to/clearview.config.mjs"]
 ```
 
 Tools: `clearview_overview`, `clearview_find_screen`, `clearview_screen_findings`, `clearview_list_tasks`, `clearview_next_task`, `clearview_task_brief`, `clearview_complete_task`, `clearview_reply`, `clearview_add_note`, `clearview_health`.
@@ -89,3 +89,5 @@ Mention a registered owner with `@agent-id` in a note to override the default. R
 Pinterest, Dribbble, Behance, Awwwards, Mobbin and Figma links are recognised and labelled in briefs. Clear View does not download or copy anything from those sites; agents are told to use references for direction and to create original work.
 
 Use **References** to type a design question and create a research brief for a specific screen. To use Lazyweb, add the MCP URL from `clearview connect lazyweb` to your agent and sign in through the provider. The agent can search for examples, cite originals in its reply and recommend a change for your review. Clear View also offers an [Open Design export](open-design.md) for sharing captured context. [Lazyweb connection instructions](https://design.lazyweb.com/connect)
+
+The MCP tool clearview_health returns the audit timestamp, scores and finding counts by default. Pass { "full": true } for individual findings and report details.

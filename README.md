@@ -1,36 +1,59 @@
-# Clear View
+<p align="center"><img src="docs/assets/winged-eye.png" width="124" height="124" alt="Clear View winged eye"></p>
 
-**A local workspace for seeing what your product looks like, what needs attention, and who’s working on it.**
+<h1 align="center">Clear View</h1>
+<p align="center"><strong>Point at a problem in your app. Give your coding agent the screenshot, the evidence, and a definition of fixed.</strong></p>
+<p align="center"><a href="#try-the-demo">Try the demo</a> · <a href="docs/README.md">Documentation</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="LICENSE">MIT licence</a></p>
 
-Clear View opens your web app in a real browser, takes a picture of every page on desktop and phone, and checks each one for problems: errors, pages wider than a phone, slow loading, accessibility issues and missing security settings. It draws a map of how your pages, servers and database fit together. Then you click on any screenshot, say what you want ("make this heading bigger", "new hero illustration, Pinterest worthy"), and each note becomes a task that an AI agent can pick up with everything it needs to do the work.
+Clear View is a local visual review workspace for developers using tools like Codex and Claude Code. It captures your running web app at several screen sizes. You can see what broke, pin feedback to the exact spot, and review the change beside the original capture. You can explore the demo without an AI account.
 
-Use the **Overview** to see what your latest captures found and what needs a decision. In **Screens**, compare layouts at laptop, iPhone, Samsung, Pixel and tablet sizes. **Agent board** tracks the work through review, and **Integrations** lets you choose which agents own each kind of change.
+![Overview of the bundled demo showing a page that scrolls horizontally and an About page returning HTTP 404](docs/assets/demo-overview.png)
 
-> Status: early (0.1). It works end to end and is tested on real products; expect rough edges. Issues and pull requests welcome.
+The bundled demo has a deliberately wide table. Clear View shows how far it overflows and which capture it affected. Open that finding, choose **Request a fix**, and specify what success looks like in your own words. For example, “I should be able to read the page on my phone without scrolling the entire page sideways.”
 
----
+## Try the demo
 
-## Start in one minute
+With Git, Node.js 22.13 or newer, and the repository’s pinned pnpm available, run:
 
-You need [Node.js](https://nodejs.org) 22.13 or newer, and your app running locally (for example `npm run dev`).
-
-```bash
-# in your project folder
-npx clear-view@latest            # first run: looks at your project and writes clearview.config.mjs
-npx playwright install chromium  # once per machine: the browser Clear View drives
-npx clear-view up                # captures, checks, maps, then opens the gallery
+```sh
+git clone https://github.com/NoticedXAaryan/ClearView.git
+cd ClearView
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm run example:basic
+node bin/clearview.mjs serve -c examples/basic/clearview.config.mjs
 ```
 
-Prefer to install from GitHub instead of npm?
+Open the local address printed by the server. Choose **Screens**, open **Wide table**, and inspect the desktop and phone captures. On the **Agent board**, open your fix request to see the same brief your connected agent can pick up. Press Ctrl+C in the terminal when finished.
 
-```bash
-npm install -g github:NoticedXAaryan/ClearView
-clearview up
+## Review your own app
+
+Start your app. In its project folder, install the release and its matching browser tooling, then capture your first review.
+
+```sh
+pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.0/clear-view-0.2.0.tgz playwright@1.65.1
+pnpm exec playwright install chromium
+pnpm exec clearview setup
+# Check the app URL in clearview.config.mjs.
+pnpm exec clearview up
 ```
 
-The gallery opens at http://localhost:6450. Choose **Screens**, open a capture and select **Compare** to inspect two device layouts. Use **Add note** for page feedback or click a screenshot to pin a note. Follow progress in **Agent board**. Notes and routing are saved in `clearview-review/` in your project.
+Use `setup --connect codex`, `setup --connect claude`, or `setup --connect cursor` to connect an existing agent. The review notes and task history live in `clearview-review/` inside your project. [Setup and sign-in guide](docs/getting-started.md)
 
-**Using an AI agent to set it up?** Tell it: *"Set up Clear View in this project: run `npx clear-view setup --agents`, start the app, then run `npx clear-view up --no-serve` and summarise `.clearview/HEALTH.md`."* The `--agents` flag adds a short Clear View section to your `AGENTS.md` and `CLAUDE.md` so every agent knows how to use it.
+## Reference lab and assets
+
+Choose real section references, attach them to a screen, or request an image or 3D asset. Use the assigned agent, your local ComfyUI workflow, or a configured PNG/GLB generator. The gallery’s indigo and amber workspace has a desktop sidebar you can collapse, hide and restore. [Reference lab guide](docs/reference-lab.md)
+
+## From finding to reviewed fix
+
+Open a finding, choose **Request a fix**, and describe what should happen. Clear View records the observation, your acceptance check and a review-time screenshot. Open **View brief** on the Agent board to see exactly what your agent receives. Keep redesign experiments in a task-specific Git worktree and adopt selected commits after review.
+
+Connect an existing client with `clearview setup --connect codex` (also Claude Code and Cursor). The workspace also reads native mobile JUnit results, public-page search signals and measured Google Search Console performance. [Project review guide](docs/project-review.md)
+
+## Reviewing a change
+
+Run `clearview watch src/settings.tsx --screen web/settings --device phone` while editing a screen. Clear View captures that screen on startup and after saves. A served Overview picks up the rebuilt gallery when idle. Agents can request a compact health summary and fetch details when investigating a finding.
+
+For Android, open a screen on an authorized emulator or phone and run `clearview android <task-id>` to attach the display to a review task. You can also import an existing PNG. [Command reference](docs/cli.md)
 
 ## What you get
 
@@ -86,7 +109,7 @@ Contributors and AI agents working **on** Clear View: start with [AGENTS.md](AGE
 
 ## Privacy and safety
 
-- Clear View runs on your machine. It sends nothing anywhere except to the apps you point it at.
+- Screenshots, notes and tasks live on your machine. Dependency audits contact the package registry. Loading publisher previews or searching the WordPress directory makes an external request when you choose that action.
 - It only reads pages; it does not submit forms unless a journey you wrote does.
 - Passwords come from environment variables or a git-ignored `clearview.secrets.json`. Environment variable **values** are never read or stored, only their names.
 - The review server listens on 127.0.0.1 only, and refuses cross-site requests.

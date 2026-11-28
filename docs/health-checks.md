@@ -33,4 +33,4 @@ Plugins can add their own findings ([plugins](plugins.md)).
 
 ## Scores
 
-Each is 0–100: **Pages work** (pages without errors), **Fits phones** (phone captures without sideways scroll), **Speed**, **Accessibility**, **Security** (deductions for secrets, vulnerable packages and missing protections), **Checked** (route coverage). The overall score is their average.
+Each is 0–100: **Pages work** (pages without errors), **Fits phones** (phone captures without sideways scroll), **Speed**, **Accessibility**, **Security** (deductions for secrets, vulnerable packages and missing protections), **Checked** (route coverage). The overall score averages measured areas. An empty capture has no overall score. Missing speed readings, accessibility runs and mobile overflow checks appear as **Unmeasured** (`null` in JSON). Recapture older phone screenshots to record whether overflow was checked. The security score reflects the available header, dependency and repository checks.

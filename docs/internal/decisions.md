@@ -43,3 +43,23 @@ The workspace opens on project state and screenshots. A dedicated inspector uses
 ## 013 — Recorded actions and backend evidence (2026-11-28)
 
 Use the recorded journey step as the boundary for inspecting actions and network activity. Collect same-app request metadata, configured route patterns, and selected Server-Timing phases. Keep the current environment inventory searchable by name. Expose both views through the same files the CLI and MCP use. Use original generated artwork and spectral gradients on the overview while keeping inspection surfaces readable.
+
+## 014 — Targeted refresh and Android evidence
+
+Watch one explicitly selected source file and serialize captures of one screen and device. This keeps repeated work predictable and requires no dependency graph or model calls. Use the existing task attachment pipeline for Android display captures. ADB and PNG import work with native UI without assuming web performance or accessibility measurements exist. Keep the Overview focused on actual captured screens.
+
+
+## 015 — Evidence, permission and preview
+
+A reviewer authorizes a change by writing the expected outcome. Keep the capture observation and acceptance criterion separate in the shared brief. Snapshot available web evidence in the ignored gallery output. Use Git worktrees and commits as the unit of preview and adoption. The task queue stores review decisions independently of branch state.
+
+Reuse browser DOMParser for local JUnit imports and the project's existing mobile test runtime. Maestro provides flows for Android and iOS, while Appium supports projects already invested in drivers and WebDriver. A project can use either. Keep Playwright for web measurements, axe-core for accessibility, Mermaid for diagrams, YAML for infrastructure and the optional PostgreSQL driver for configured database reads. Project check hooks cover specialized assessments. A web app manifest gives the existing local workspace a desktop window on supporting browsers. No additional runtime package or cloud gateway was needed.
+
+
+## 016 — Publisher references and local asset models
+
+Use publisher-controlled source URLs and opt-in previews. The WordPress directory receives only the explicit search term. Use the local agent or a named local generator for asset production. Store reference links and acceptance checks with the task. ComfyUI jobs have a persisted job ID, PNG results and explicit collection. Custom generators can deliver GLB models. The MIT-licensed robots-parser dependency handles robots.txt rule specificity and wildcards for per-screen bot checks. No external content is required to open the gallery.
+
+## 017 — Public project identity
+
+The repository README is the homepage declared in the package metadata. Lead with the winged-eye mark, a capture from the bundled demo and a source-checkout walkthrough. Use the compact vector at favicon sizes.

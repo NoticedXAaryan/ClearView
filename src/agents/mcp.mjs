@@ -1,14 +1,17 @@
+import { readCrawlerPolicy } from '../analyze/crawler-policy.mjs';
 // `clearview mcp`: a Model Context Protocol server over stdio (JSON-RPC 2.0, no SDK needed) so Claude Code, Codex
 // and other MCP clients can read screens, findings and tasks, and claim and finish work, as tool calls.
 //
-//   Claude Code:  claude mcp add clearview -- npx clear-view mcp -c /path/to/clearview.config.mjs
-//   Codex:        ~/.codex/config.toml →  [mcp_servers.clearview]  command = "npx"  args = ["clear-view", "mcp", "-c", "/path/to/clearview.config.mjs"]
+//   Claude Code:  claude mcp add clearview -- pnpm exec clearview mcp -c /path/to/clearview.config.mjs
+//   Codex:        ~/.codex/config.toml →  [mcp_servers.clearview]  command = "pnpm"  args = ["exec", "clearview", "mcp", "-c", "/path/to/clearview.config.mjs"]
+import packageInfo from '../../package.json' with { type: 'json' };
 import path from 'node:path';
 import readline from 'node:readline';
 import { loadManifest } from '../capture/capture.mjs';
 import { loadReview, addComment, updateComment } from '../review/store.mjs';
 import { listTasks, nextTask, startTask, completeTask, taskBrief, rolesFor } from './tasks.mjs';
 import { readJson, toPosix } from '../util/common.mjs';
+import { readSearchPerformance } from '../analyze/search-performance.mjs';
 import { journeyTrace, projectSettings } from '../analyze/inspect.mjs';
 
 const PROTOCOL = '2025-06-18';
@@ -24,10 +27,12 @@ export function mcpTools(config) {
       inputSchema: s({}),
       run: () => {
         const m = loadManifest(config); const h = readJson(path.join(config.outDir, 'health.json'), null);
-        const tasks = listTasks(config.review.dir, { roles: rolesFor(config) });
-        const open = (o) => tasks.filter((t) => t.owner === o && t.state !== 'done').length;
+        const roles = rolesFor(config);
+        const tasks = listTasks(config.review.dir, { roles });
+        const openTasks = Object.fromEntries(Object.keys(roles.agents).map((id) => [id, 0]));
+        for (const task of tasks) if (task.state !== 'done') openTasks[task.owner] = (openTasks[task.owner] ?? 0) + 1;
         return text({ project: config.name, apps: config.apps.map((a) => ({ id: a.id, name: a.name, baseUrl: a.baseUrl })), screens: m.screens.length, flows: m.flows?.length ?? 0,
-          health: h ? { overall: h.overall, scores: h.scores } : 'run `clearview audit`', openTasks: { codex: open('codex'), claude: open('claude'), human: open('human') },
+          health: h ? { overall: h.overall, scores: h.scores } : 'run `clearview audit`', openTasks,
           files: { index: 'index.json', health: 'HEALTH.md', map: 'MAP.md', tasks: path.relative(config.root, path.join(config.review.dir, 'TASKS.md')) } });
       },
     },
@@ -88,9 +93,29 @@ export function mcpTools(config) {
       run: ({ screen, device, text: body, x, y, agent }) => { const c = addComment(config.review.dir, { screen, device, text: body, x, y, author: agent ?? 'agent' }, meta()); return text({ id: c.id, owner: c.owner, kind: c.kind }); },
     },
     clearview_health: {
-      description: 'The health report in plain language plus details: scores, slowest pages, security, broken links, what is missing.',
-      inputSchema: s({}),
-      run: () => text(readJson(path.join(config.outDir, 'health.json'), 'No health report yet. Run `clearview audit`.')),
+      description: 'Audit scores, timestamp and finding counts. Request full detail when investigating individual findings.',
+      inputSchema: s({ full: { type: 'boolean' } }),
+      run: ({ full = false } = {}) => {
+        const h = readJson(path.join(config.outDir, 'health.json'), null);
+        if (!h) return text('No health report yet. Run `clearview audit`.');
+        return text(full ? h : { generatedAt: h.generatedAt, overall: h.overall, scores: h.scores, counts: h.counts });
+      },
+    },
+    clearview_visibility: {
+      description: 'Read observed search signals for a public screen and its imported Google Search performance, when available.',
+      inputSchema: s({ id: { type: 'string' } }, ['id']),
+      run: ({ id }) => {
+        const screen = loadManifest(config).screens.find((entry) => entry.id === id && !entry.auth);
+        if (!screen) return text('No matching public capture.');
+        const report = readSearchPerformance(config)[screen.appId];
+        return text({
+          capture: Object.fromEntries(Object.entries(screen.shots).map(([device, shot]) => [device, {
+            at: shot.capturedAt, status: shot.status, title: shot.meta?.title, search: shot.meta?.search ?? null,
+          }])),
+          suppliedCrawlerRules: readCrawlerPolicy(config)[screen.appId]?.screens?.[id] ?? null,
+          google: report?.screens?.[id] ? { from: report.from, to: report.to, ...report.screens[id] } : null,
+        });
+      },
     },
     clearview_journey_trace: {
       description: 'Read a recorded journey by ID or name, with screenshots, actions, same-app request metadata and selected backend timings.',
@@ -117,7 +142,7 @@ export async function runMcp(config, { input = process.stdin, output = process.s
     const reply = (result) => id !== undefined && send({ jsonrpc: '2.0', id, result });
     const fail = (code, message) => id !== undefined && send({ jsonrpc: '2.0', id, error: { code, message } });
     try {
-      if (method === 'initialize') reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'clearview', version: '0.1.1' }, instructions: 'Clear View: screens, findings and review tasks for this project. Start with clearview_overview; agents get work with clearview_next_task and finish with clearview_complete_task.' });
+      if (method === 'initialize') reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'clearview', version: packageInfo.version }, instructions: 'Clear View: screens, findings and review tasks for this project. Start with clearview_overview; agents get work with clearview_next_task and finish with clearview_complete_task.' });
       else if (method === 'notifications/initialized' || method?.startsWith('notifications/')) { /* no response */ }
       else if (method === 'ping') reply({});
       else if (method === 'tools/list') reply({ tools: Object.entries(tools).map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema })) });

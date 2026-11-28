@@ -2,9 +2,23 @@
 
 All notable changes to Clear View. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [0.2.0] - 2026-11-28
 
 ### Added
+
+- A refined winged-eye project mark and a screenshot-led introduction with a runnable first review.
+
+- Winged-eye identity, indigo and amber themes, and persistent compact or hidden desktop navigation.
+- Section reference lab with publisher previews, live public pattern search, reference selection and PNG/GLB asset requests. Local ComfyUI jobs and custom generator adapters can deliver assets to review.
+- Per-screen Googlebot and OAI-SearchBot policy checks against a supplied robots.txt.
+
+- Evidence-based repair requests, acceptance checks, review-time screenshots, comparable task captures and a shared brief reader.
+- Project review requests, project-level agent setup, Git prototype worktrees and selective promotion.
+- Rebranded inspection workspace, standalone manifest, mobile JUnit results, iOS screenshot support, process-tree snapshots, and public-page search evidence with optional Search Console imports.
+
+- Single-file watch for targeted captures, automatic Overview refresh after a build, and Android screenshot attachments from ADB or PNG.
+- Compact MCP health summaries with full detail on request. Missing measurements are labelled explicitly. The Overview prioritizes screens with findings.
+- Link checks run before the managed app shuts down. Serving after a full run reuses the completed gallery.
 
 - Project overview, searchable screenshot library, and keyboard-operable Capture, Compare and Checks tabs.
 - Thirteen additional capture presets, including MacBook Air and Pro, iPhone, Galaxy, Pixel, foldable and tablet sizes. Capture a single device from the gallery.
@@ -18,7 +32,7 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 - The broken-link check ignores a page's links to its own address.
 
-- Rebuilt the workspace shell, screen inspector, project map tabs and review surfaces with spectral gradient cards, original generated artwork and a layered-screen mark.
+- Rebuilt the workspace shell, screen inspector, project map tabs and review surfaces.
 - Updated the local demo with responsive layouts that make device comparison visible.
 
 ### Fixed

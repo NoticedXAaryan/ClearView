@@ -2,6 +2,25 @@
 
 Newest first. Start an entry when you begin (what and why); close it when you finish (what changed, how it was verified, what is left).
 
+## 2026-11-28 — public 0.2.0 release
+
+- Prepared the GitHub release package and versioned installation instructions. The public npm registry has no clear-view package. Browser setup uses the Playwright version verified with this release.
+
+## 2026-11-28 — project introduction and visual identity
+
+- Reworked the project homepage around a generated refinement of the original mark, a real demo capture and a reproducible first task. Checked the final logo and screenshot.
+
+## 2026-11-28 — from findings to reviewed changes
+- Shipped the observation → expected outcome → acceptance → before/after review workflow. Task-scoped Git previews support selective adoption. Added native JUnit import, iOS screenshot support, observed search directives, Search Console imports, supplied crawler-policy checks and process snapshots.
+- Redrew the winged-eye mark with an indigo, paper and amber palette. Added persistent sidebar modes, a source-backed reference lab, saved references, PNG/GLB review and named local model adapters. The demo uses the updated assets.
+- Verified the demo, Chromium workflows, worktree selection and whole-preview promotion, PNG/GLB handling, duplicate-generation protection, ComfyUI queue/collection with a test server, actual Windows process inspection and real WordPress search. Both themes passed Overview and Reference lab width checks and serious/critical axe checks at desktop and phone sizes. Native simulator execution and GPU inference require the configured toolchain.
+
+## 2026-11-28 — evidence and workspace usability
+- Traced capture, audit, review and MCP paths. Fixed stale screenshot references on failed recapture, unavailable measurements receiving passing scores, skipped links counted as checked, and the managed server stopping before link checks. Removed a duplicate gallery build and per-note manifest reads.
+- Added targeted source watching, idle Overview refresh, compact health reads and Android task attachments. Prioritized actual captures and their findings on the Overview.
+- Verified the demo, two sequential watch-triggered browser captures, PNG import, failure regressions and full CI. Rendered both themes at 1440×900 and 390×844. Demo MCP health output measured 287 bytes versus 3,652 for full detail.
+- ADB reported no attached devices. Live-device capture and native journey automation remain unverified. The watcher maps one explicit source file to one screen and device.
+
 ## 2026-11-28 — validation pass (Claude Code)
 - Reviewed the 0.1.1 redesign and workspace rebuild (capture API, device presets, agent routing file, journey trace, settings inventory, integrations). No defects found: the capture endpoint needs JSON and same-origin, routing input is validated, traces keep only allow-listed route labels and Server-Timing phases.
 - Checked every gallery view (Overview, Screens, Journeys, Health, Project map, Agent board, References, Integrations) in light and dark at 1440×900 and 390×844: no page or console errors, no sideways scroll, no serious or critical axe-core violations.

@@ -77,10 +77,10 @@ This project uses [Clear View](https://github.com/NoticedXAaryan/ClearView). Peo
 is a task for an agent. Codex makes images, icons and animation assets; Claude Code changes code.
 
 - See the product: \`.clearview/index.json\` (every screen → route, source file, screenshot, findings) and \`.clearview/HEALTH.md\`.
-- Get work: \`npx clear-view tasks next --agent <codex|claude>\` prints a full brief (or use the \`clearview\` MCP server).
-- Hand back: \`npx clear-view tasks done <id> --agent <name> --note "what changed" [--output <file>]\`.
-- Check your change: \`npx clear-view capture --only "<screen name>"\`, then \`npx clear-view build\`.
-- Ask instead of guessing: \`npx clear-view review reply <id> --text "question"\`.
+- Get work: \`pnpm exec clearview tasks next --agent <codex|claude>\` prints a full brief (or use the \`clearview\` MCP server).
+- Hand back: \`pnpm exec clearview tasks done <id> --agent <name> --note "what changed" [--output <file>]\`.
+- Check your change: \`pnpm exec clearview capture --only "<screen name>"\`, then \`pnpm exec clearview build\`.
+- Ask instead of guessing: \`pnpm exec clearview review reply <id> --text "question"\`.
 - Never commit \`.clearview/\` or \`clearview.secrets.json\`; do commit \`clearview-review/\` (notes, tasks, delivered assets).
 ${MARK_END}`;
 

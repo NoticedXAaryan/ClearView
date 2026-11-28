@@ -36,6 +36,7 @@ export interface App {
   name: string;
   id?: string;
   baseUrl: string;
+  publicOrigin?: string;
   description?: string;
   devices?: string[];
   discover?: { dir: string; framework?: 'next' | 'react-router' | 'auto'; exclude?: (string | RegExp)[]; capture?: boolean };
@@ -103,12 +104,13 @@ export interface Config {
   auth?: Record<string, AuthProfile>;
   flows?: Flow[];
   capture?: { settleMs?: number; timeoutMs?: number; fullPage?: boolean; mask?: string[]; colorScheme?: 'light' | 'dark'; locale?: string; timezoneId?: string; reducedMotion?: 'reduce' | 'no-preference' };
-  checks?: { a11y?: boolean; slowMs?: number; heavyKb?: number; overflow?: boolean; errorText?: string[]; ignoreConsole?: (string | RegExp)[]; ignoreRequests?: (string | RegExp)[] };
+  checks?: { a11y?: boolean; slowMs?: number; heavyKb?: number; overflow?: boolean; errorText?: string[]; errorTextScope?: 'body' | 'error-surface'; ignoreConsole?: (string | RegExp)[]; ignoreRequests?: (string | RegExp)[] };
   review?: { dir?: string; author?: string };
-  agents?: { roles?: Partial<Record<'fix' | 'design' | 'asset' | 'motion' | 'copy' | 'idea', string>>; integrateAssetsWith?: string | null; agents?: Record<string, { label: string; strengths?: string }> };
+  agents?: { briefGuidance?: string; roles?: Partial<Record<'fix' | 'design' | 'asset' | 'motion' | 'copy' | 'idea', string>>; integrateAssetsWith?: string | null; agents?: Record<string, { label: string; strengths?: string }> };
   map?: false | { databases?: DatabaseSource[]; detect?: boolean; infra?: false | { root?: string; ignore?: string[]; exclude?: string[]; hideLibraries?: boolean; nodes?: { id: string; label?: string; kind?: string; detail?: string; ports?: number[] }[]; edges?: { from: string; to: string; label?: string; kind?: string }[] } };
   openDesign?: { project?: string; cli?: string; electron?: string; daemonUrl?: string };
   browser?: { headless?: boolean; channel?: string; executablePath?: string; args?: string[]; ignoreHTTPSErrors?: boolean };
+  assets?: { models: Record<string, { label?: string; format?: 'png' | 'glb'; type?: 'comfyui'; url?: string; workflow?: string; textNode?: string; outputNode?: string; generate?: (input: { task: any; brief: string; format: 'png' | 'glb' }) => Buffer | Promise<Buffer> }> };
   plugins?: (string | Plugin)[];
 }
 
