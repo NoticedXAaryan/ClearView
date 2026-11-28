@@ -67,12 +67,18 @@ export async function inspectPage(page, config) {
   }, { errorText: config.checks.errorText, checkOverflow: config.checks.overflow }).catch(() => ({ title: '', heading: '', errorHit: null, overflowPx: 0, offenders: [], height: 0 }));
 }
 
-/** Combine status, inspection and collected events into a list of issues. */
-export function issuesFor({ status, requestedUrl, finalUrl, inspection, events, authOk, loginPath, navError }) {
+/**
+ * Combine status, inspection and collected events into a list of issues. `expectStatus` (a screen option) marks a
+ * deliberate error page, such as a not-found screen: that status, its error wording and the browser's own
+ * "failed to load" message for it are then expected, and any other status is reported.
+ */
+export function issuesFor({ status, requestedUrl, finalUrl, inspection, events, authOk, loginPath, navError, expectStatus }) {
   const issues = [];
+  const expected = expectStatus != null && status === expectStatus;
   if (navError) issues.push({ kind: 'navigation', severity: 'error', message: navError });
-  if (status >= 400) issues.push({ kind: 'http', severity: 'error', message: `HTTP ${status}` });
-  if (inspection?.errorHit) issues.push({ kind: 'error-screen', severity: 'error', message: `shows "${inspection.errorHit}"` });
+  if (expectStatus != null && status !== expectStatus) issues.push({ kind: 'http', severity: 'error', message: `HTTP ${status}, expected ${expectStatus}` });
+  else if (status >= 400 && !expected) issues.push({ kind: 'http', severity: 'error', message: `HTTP ${status}` });
+  if (inspection?.errorHit && !expected) issues.push({ kind: 'error-screen', severity: 'error', message: `shows "${inspection.errorHit}"` });
   if (authOk === false) issues.push({ kind: 'auth', severity: 'error', message: 'sign-in failed' });
   if (loginPath && finalUrl && new URL(finalUrl).pathname.startsWith(loginPath) && !new URL(requestedUrl).pathname.startsWith(loginPath)) {
     issues.push({ kind: 'auth', severity: 'error', message: `redirected to sign-in (${new URL(finalUrl).pathname})` });
@@ -81,8 +87,9 @@ export function issuesFor({ status, requestedUrl, finalUrl, inspection, events, 
   }
   if (inspection?.overflowPx > 1) issues.push({ kind: 'overflow', severity: 'warn', message: `scrolls sideways by ${inspection.overflowPx}px`, detail: inspection.offenders });
   for (const e of events?.pageErrors ?? []) issues.push({ kind: 'script', severity: 'warn', message: e });
-  for (const e of dedupe(events?.console ?? [])) issues.push({ kind: 'console', severity: 'warn', message: e });
-  for (const e of dedupe(events?.requests ?? [])) issues.push({ kind: 'request', severity: 'warn', message: e });
+  const own = (e) => expected && (e.includes(`status of ${expectStatus}`) || (e.includes(String(expectStatus)) && requestedUrl && e.includes(stripHash(requestedUrl))));
+  for (const e of dedupe(events?.console ?? []).filter((e) => !own(e))) issues.push({ kind: 'console', severity: 'warn', message: e });
+  for (const e of dedupe(events?.requests ?? []).filter((e) => !own(e))) issues.push({ kind: 'request', severity: 'warn', message: e });
   return issues;
 }
 

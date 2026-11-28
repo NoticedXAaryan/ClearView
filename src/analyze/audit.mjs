@@ -114,7 +114,10 @@ async function brokenLinks(manifest, { limit = 300 } = {}) {
   const targets = new Map();
   for (const s of manifest.screens) {
     const origin = new URL(s.url).origin;
+    const self = new URL(s.url).pathname.replace(/\/$/, '');
     for (const shot of Object.values(s.shots)) for (const l of shot.links ?? []) {
+      // A page's link to its own address (e.g. a not-found page's logo or canonical link) says nothing new.
+      if (l.split(/[?#]/)[0].replace(/\/$/, '') === self) continue;
       const u = origin + l;
       if (!targets.has(u)) targets.set(u, new Set());
       targets.get(u).add(s.id);

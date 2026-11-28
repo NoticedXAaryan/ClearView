@@ -44,7 +44,7 @@ export default {
 }
 ```
 
-Screen options: `name`, `path` (or full `url`), `auth` (`null` to force signed out), `devices`, `waitFor`, `prepare`, `settleMs`, `idleTimeoutMs`, `fullPage`, `mask`, `notes`.
+Screen options: `name`, `path` (or full `url`), `auth` (`null` to force signed out), `devices`, `waitFor`, `prepare`, `settleMs`, `idleTimeoutMs`, `fullPage`, `mask`, `notes`, `expectStatus` (a deliberate error page, e.g. `404` for a not-found screen: that status and its error wording are expected, and any other status is reported).
 
 ## Sign-in
 

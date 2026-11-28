@@ -28,6 +28,8 @@ export interface Screen {
   fullPage?: boolean;
   mask?: string[];
   notes?: string;
+  /** Status this screen should answer with, for deliberate error pages (e.g. 404). */
+  expectStatus?: number;
 }
 
 export interface App {

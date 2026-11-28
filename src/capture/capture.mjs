@@ -105,7 +105,7 @@ async function captureScreen(ctx, screen, device, config) {
   watcher.stop();
   const inspection = await inspectPage(page, config);
   const loginPath = profile?.loginUrl ? new URL(profile.loginUrl).pathname : null;
-  const issues = issuesFor({ status, requestedUrl: screen.url, finalUrl: page.url(), inspection, events: watcher.events, authOk: screen.auth ? auth.ok : undefined, loginPath, navError });
+  const issues = issuesFor({ status, requestedUrl: screen.url, finalUrl: page.url(), inspection, events: watcher.events, authOk: screen.auth ? auth.ok : undefined, loginPath, navError, expectStatus: screen.expectStatus });
   const measured = navError ? { perf: null, a11y: null, headers: null, meta: null, links: [] } : await measurePage(page, response, config);
   issues.push(...measurementIssues(measured, config));
   const shot = {
