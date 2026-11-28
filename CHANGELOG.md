@@ -2,6 +2,10 @@
 
 All notable changes to Clear View. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org).
 
+## [0.2.1] - 2026-11-28
+
+- Resolve Windows short directory names and filesystem aliases before comparing prototype screenshots with the original gallery.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

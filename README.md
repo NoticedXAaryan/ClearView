@@ -30,7 +30,7 @@ Open the local address printed by the server. Choose **Screens**, open **Wide ta
 Start your app. In its project folder, install the release and its matching browser tooling, then capture your first review.
 
 ```sh
-pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.0/clear-view-0.2.0.tgz playwright@1.65.1
+pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.1/clear-view-0.2.1.tgz playwright@1.65.1
 pnpm exec playwright install chromium
 pnpm exec clearview setup
 # Check the app URL in clearview.config.mjs.

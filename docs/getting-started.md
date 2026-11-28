@@ -10,7 +10,7 @@
 In your project folder:
 
 ```bash
-pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.0/clear-view-0.2.0.tgz playwright@1.65.1
+pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.1/clear-view-0.2.1.tgz playwright@1.65.1
 pnpm exec playwright install chromium
 pnpm exec clearview setup
 ```

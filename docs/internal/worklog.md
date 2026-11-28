@@ -2,6 +2,10 @@
 
 Newest first. Start an entry when you begin (what and why); close it when you finish (what changed, how it was verified, what is left).
 
+## 2026-11-28 — Windows release verification
+
+- Both hosted Windows jobs exposed a path alias mismatch during prototype comparison. Canonicalize the repo and output directories before checking containment. The 0.2.0 public package installed and initialized successfully from a clean project.
+
 ## 2026-11-28 — public 0.2.0 release
 
 - Prepared the GitHub release package and versioned installation instructions. The public npm registry has no clear-view package. Browser setup uses the Playwright version verified with this release.

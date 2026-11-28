@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { loadManifest } from '../capture/capture.mjs';
 import { rolesFor } from '../agents/tasks.mjs';
@@ -22,7 +23,7 @@ export function prototype(config, action, id, choice) {
   const base = git('rev-parse', '--abbrev-ref', branch + '@{upstream}');
   if (action === 'compare') {
     if (!task.screen || !task.device) throw new Error('Choose a task linked to a captured screen and device.');
-    const outputRel = path.relative(repo, config.outDir);
+    const outputRel = path.relative(realpathSync.native(repo), realpathSync.native(config.outDir));
     if (outputRel.startsWith('..') || path.isAbsolute(outputRel)) throw new Error('Prototype comparison requires a project-local gallery output directory.');
     const output = path.join(dir, outputRel);
     const staged = readJson(path.join(output, 'manifest.json'), null);
