@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Clear View output and local secrets (in this repo and in examples)
+.clearview/
+.screenatlas/
+clearview.secrets.json
+*.secrets.json
+
+# Environment files (examples are fine)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Private examples: real products' configs, routes, domains and notes never go public
+examples/picobooth/
+examples/*-private/
+examples/basic/clearview-review/
+
+# Build, pack and test artefacts
+*.tgz
+coverage/
+.tmp/
+tmp/
+test-results/
+playwright-report/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Local agent/tool settings
+.claude/settings.local.json
+.codex/

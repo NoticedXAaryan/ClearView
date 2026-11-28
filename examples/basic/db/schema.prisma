@@ -1,0 +1,19 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Account {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  sessions  Session[]
+  createdAt DateTime  @default(now()) @map("created_at")
+  @@map("accounts")
+}
+
+model Session {
+  id        String   @id
+  accountId String   @map("account_id")
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  expires   DateTime
+}

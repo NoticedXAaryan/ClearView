@@ -1,0 +1,110 @@
+// Per-page measurements taken right after a screenshot: speed, accessibility (axe-core), security headers,
+// page basics (title, heading, language) and the internal links used for the UI map and broken-link checks.
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+let axePath = null;
+try { axePath = require.resolve('axe-core/axe.min.js'); } catch { /* optional */ }
+
+const SECURITY_HEADERS = ['content-security-policy', 'strict-transport-security', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'x-powered-by', 'server', 'set-cookie'];
+
+export async function measurePage(page, response, config) {
+  const out = { perf: null, a11y: null, headers: null, meta: null, links: [] };
+  out.perf = await page.evaluate(async () => {
+    const nav = performance.getEntriesByType('navigation')[0];
+    const lcp = await new Promise((resolve) => {
+      let last = 0;
+      try {
+        new PerformanceObserver((list) => { for (const e of list.getEntries()) last = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+      } catch { /* unsupported */ }
+      setTimeout(() => resolve(last), 50);
+    });
+    let cls = 0;
+    try {
+      await new Promise((resolve) => {
+        new PerformanceObserver((list) => { for (const e of list.getEntries()) if (!e.hadRecentInput) cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+        setTimeout(resolve, 50);
+      });
+    } catch { /* unsupported */ }
+    const resources = performance.getEntriesByType('resource');
+    const bytes = resources.reduce((n, r) => n + (r.transferSize || 0), 0) + (nav?.transferSize || 0);
+    return {
+      ttfb: nav ? Math.round(nav.responseStart - nav.requestStart) : null,
+      domReady: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+      load: nav ? Math.round(nav.loadEventEnd || nav.domComplete) : null,
+      lcp: lcp ? Math.round(lcp) : null,
+      cls: Math.round(cls * 1000) / 1000,
+      requests: resources.length + 1,
+      kb: Math.round(bytes / 1024),
+    };
+  }).catch(() => null);
+
+  out.meta = await page.evaluate(() => ({
+    title: document.title,
+    lang: document.documentElement.lang || null,
+    description: document.querySelector('meta[name=description]')?.content ?? null,
+    viewport: !!document.querySelector('meta[name=viewport]'),
+    h1: document.querySelectorAll('h1').length,
+    ogImage: !!document.querySelector('meta[property="og:image"]'),
+    imagesWithoutAlt: [...document.images].filter((i) => !i.hasAttribute('alt')).length,
+  })).catch(() => null);
+
+  out.links = await page.evaluate(() => {
+    const here = location.origin;
+    const seen = new Set();
+    for (const a of document.querySelectorAll('a[href]')) {
+      try {
+        const u = new URL(a.getAttribute('href'), location.href);
+        if (u.origin !== here || /^(mailto|tel|javascript):/.test(a.getAttribute('href'))) continue;
+        seen.add(u.pathname + u.search);
+      } catch { /* ignore */ }
+      if (seen.size >= 200) break;
+    }
+    return [...seen];
+  }).catch(() => []);
+
+  if (response) {
+    const h = await response.allHeaders().catch(() => ({}));
+    out.headers = Object.fromEntries(SECURITY_HEADERS.filter((k) => h[k] != null).map((k) => [k, k === 'set-cookie' ? cookieFlags(h[k]) : String(h[k]).slice(0, 300)]));
+  }
+
+  if (config.checks.a11y !== false && axePath) {
+    try {
+      await page.addScriptTag({ path: axePath });
+      out.a11y = await page.evaluate(async () => {
+        const r = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] }, resultTypes: ['violations'] });
+        return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, target: v.nodes[0]?.target?.join(' ') ?? null }));
+      });
+    } catch { out.a11y = null; }
+  }
+  return out;
+}
+
+/** Keep only cookie names and their security flags, never the values. */
+function cookieFlags(raw) {
+  return String(raw).split('\n').map((c) => {
+    const name = c.split('=')[0].trim();
+    return { name, secure: /;\s*secure/i.test(c), httpOnly: /;\s*httponly/i.test(c), sameSite: c.match(/;\s*samesite=(\w+)/i)?.[1] ?? null };
+  });
+}
+
+/** Turn measurements into findings. Thresholds follow Google's Core Web Vitals "needs improvement" lines. */
+export function measurementIssues(m, config) {
+  const issues = [];
+  const slowMs = config.checks.slowMs ?? 3000;
+  if (m.perf) {
+    if (m.perf.lcp && m.perf.lcp > 2500) issues.push({ kind: 'slow', severity: 'warn', message: `main content appears after ${(m.perf.lcp / 1000).toFixed(1)}s (aim for under 2.5s)` });
+    else if (m.perf.load && m.perf.load > slowMs) issues.push({ kind: 'slow', severity: 'warn', message: `page finished loading after ${(m.perf.load / 1000).toFixed(1)}s` });
+    if (m.perf.cls > 0.1) issues.push({ kind: 'layout-shift', severity: 'warn', message: `content jumps while loading (layout shift ${m.perf.cls})` });
+    if (m.perf.kb > (config.checks.heavyKb ?? 3000)) issues.push({ kind: 'heavy', severity: 'info', message: `downloads ${m.perf.kb} KB in ${m.perf.requests} requests` });
+  }
+  for (const v of (m.a11y ?? []).filter((x) => x.impact === 'critical' || x.impact === 'serious').slice(0, 6)) {
+    issues.push({ kind: 'a11y', severity: 'warn', message: `${v.help} (${v.nodes} place${v.nodes === 1 ? '' : 's'})`, detail: v.target ? [v.target] : undefined, rule: v.id });
+  }
+  if (m.meta) {
+    if (!m.meta.title) issues.push({ kind: 'content', severity: 'info', message: 'page has no title' });
+    if (!m.meta.viewport) issues.push({ kind: 'content', severity: 'warn', message: 'no mobile viewport tag, so phones show a zoomed-out page' });
+    if (!m.meta.lang) issues.push({ kind: 'content', severity: 'info', message: 'page language is not set' });
+  }
+  return issues;
+}

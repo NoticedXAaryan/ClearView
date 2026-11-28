@@ -1,0 +1,12 @@
+services:
+  db:
+    image: postgres:18
+    ports: ["5433:5432"]
+    environment:
+      POSTGRES_PASSWORD: compose-secret-never-read
+  cache:
+    image: redis:7
+  api:
+    build: { context: apps/api }
+    depends_on: { db: { condition: service_healthy } }
+    environment: [DATABASE_URL, "LOG_LEVEL=info"]

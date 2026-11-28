@@ -1,0 +1,1 @@
+{ "name": "@mono/web", "scripts": { "dev": "next dev --port 3100", "start": "next start -p 3100" }, "dependencies": { "next": "16.0.0", "@mono/ui": "workspace:*" } }

@@ -1,0 +1,12 @@
+[Unit]
+Description=Demo product web server
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/demo
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/demo/demo.env
+ExecStart=/usr/bin/node /opt/demo/server.mjs
+
+[Install]
+WantedBy=multi-user.target

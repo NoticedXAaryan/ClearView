@@ -1,0 +1,1 @@
+{ "name": "@mono/api", "scripts": { "start": "node src/server.js" }, "dependencies": { "fastify": "5.0.0", "pg": "8.0.0" } }

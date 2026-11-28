@@ -1,0 +1,10 @@
+# Testing
+
+- **Runner:** `node:test` (no test framework dependency). `pnpm test` runs `test/**/*.test.mjs`.
+- **Unit tests** must not need a browser or network: discovery, SQL/Prisma/Drizzle readers, infra mapper, review store, task pipeline, briefs, server (on a random port), MCP (in-memory streams), setup, secret scan (temporary git repo), coverage and UI map.
+- **End-to-end** (`test/e2e.test.mjs`) runs only with `CLEARVIEW_E2E=1` (set by `pnpm ci`): starts `examples/basic/server.mjs` on a random port and runs capture, flows, map, audit and build against it in Chromium.
+- **Fixtures** live in `test/fixtures/` and are excluded from lint. Fixture secrets are deliberately fake and tests assert they never appear in output.
+- **Lint** (`scripts/lint.mjs`): `node --check` on every file, control characters (scripted edits once turned `\b` into a backspace), stray `debugger`, the old project name.
+- **Licences** (`scripts/licenses.mjs --check`): walks the installed production tree; fails on licences outside the allow-list. `--write` regenerates `docs/licenses.md`.
+- **UI changes:** check in a real browser at 1440×900 and 390×844, in light and dark, with keyboard only, and with reduced motion on.
+- **CI:** `.github/workflows/ci.yml` runs the same steps as `pnpm ci` on Ubuntu and Windows with Node 20 and 22.

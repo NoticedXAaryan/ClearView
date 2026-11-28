@@ -1,0 +1,3 @@
+[Timer]
+OnCalendar=daily
+Unit=demo-backup.service

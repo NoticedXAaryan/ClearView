@@ -1,0 +1,8 @@
+{
+  "name": "demo-product",
+  "private": true,
+  "type": "module",
+  "description": "Demo product for the Clear View basic example",
+  "scripts": { "start": "node server.mjs --port 4455" },
+  "dependencies": { "pg": "^8.0.0" }
+}

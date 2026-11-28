@@ -1,0 +1,56 @@
+# Getting started
+
+## 1. Requirements
+
+- [Node.js](https://nodejs.org) 20.11 or newer (`node -v` to check).
+- Your web app running on your computer, for example with `npm run dev`.
+
+## 2. Set up
+
+In your project folder:
+
+```bash
+npx clear-view@latest setup
+npx playwright install chromium
+```
+
+`setup` looks through your project for web apps (Next.js, Vite, Astro, SvelteKit, Nuxt, Remix), their ports, database schema files and deploy files, and writes `clearview.config.mjs`. It also adds `.clearview/` and `clearview.secrets.json` to `.gitignore`. Add `--agents` to also write a short Clear View section into `AGENTS.md` and `CLAUDE.md` for your AI agents.
+
+Open `clearview.config.mjs` and check the `baseUrl` of each app matches where it runs.
+
+## 3. Pages behind a sign-in
+
+Create a test account in your app, then tell Clear View how to sign in:
+
+```js
+// clearview.config.mjs
+apps: [{ name: 'Web', baseUrl: 'http://localhost:3000', discover: { dir: '.' }, auth: 'user', public: ['/', '/login'] }],
+auth: {
+  user: { type: 'form', loginUrl: 'http://localhost:3000/login', username: { env: 'CLEARVIEW_USER' }, password: { env: 'CLEARVIEW_PASSWORD' } },
+},
+```
+
+Set the variables before running (PowerShell: `$env:CLEARVIEW_USER="test@example.com"`), or put them in `clearview.secrets.json` (git-ignored) and use `{ file: 'clearview.secrets.json', key: 'user.password' }`.
+
+## 4. Run
+
+```bash
+npx clear-view up
+```
+
+Clear View captures every page, records your journeys, maps your system, checks health and opens the gallery at http://localhost:6450. Next time, `npx clear-view up` is all you need. `npx clear-view explain` prints a plain-language summary.
+
+## 5. Leave notes
+
+Click any screenshot, write what should change, save. Notes are stored in `clearview-review/` in your project; commit that folder so your team and your AI agents see them. See [AI agents](ai-agents.md) for handing them to Codex and Claude Code.
+
+## Common problems
+
+| You see | Do this |
+|---|---|
+| `browser: Executable doesn't exist` | Run `npx playwright install chromium`. |
+| `… is not running` in `clearview doctor` | Start your app first, or add a `webServer` entry so Clear View starts it. |
+| "Sign-in problem" on every page | Check the credentials and `loginUrl`; run `clearview doctor`. For unusual sign-in pages, use a `script` auth profile ([configuration](configuration.md#sign-in)). |
+| A dynamic page (like `/items/[id]`) is "not checked" | Add `params: { id: '1' }` to the app. |
+| Pages look half-loaded | Raise `capture.settleMs`, or add `waitFor: '<css selector>'` to that screen. |
+| Notes say "kept in this browser" | You opened `index.html` directly. Run `clearview serve` to save notes into the project. |

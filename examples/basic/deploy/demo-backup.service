@@ -1,0 +1,6 @@
+[Unit]
+Description=Nightly database backup
+[Service]
+Type=oneshot
+Environment=BACKUP_BUCKET_TOKEN
+ExecStart=/opt/demo/backup.sh

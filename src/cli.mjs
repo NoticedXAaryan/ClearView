@@ -1,0 +1,244 @@
+// Command-line interface. `clearview help` for usage. With no command, Clear View does the sensible thing:
+// sets the project up if needed, then runs everything and opens the review gallery.
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { loadConfig, findConfig } from './config.mjs';
+import { planAll, capture, loadManifest } from './capture/capture.mjs';
+import { runFlows } from './capture/flows.mjs';
+import { buildGallery } from './gallery/build.mjs';
+import { serve } from './review/server.mjs';
+import { buildMap } from './map/index.mjs';
+import { computeCoverage, coverageMarkdown } from './coverage.mjs';
+import { exportImages, exportPdf, exportOpenDesign } from './export/index.mjs';
+import { loadReview, addComment, updateComment, importComments, saveReview } from './review/store.mjs';
+import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, DEFAULT_ROLES } from './agents/tasks.mjs';
+import { runMcp } from './agents/mcp.mjs';
+import { audit, plainSummary } from './analyze/audit.mjs';
+import { stress } from './analyze/stress.mjs';
+import { setup, writeAgentDocs } from './setup.mjs';
+import { pluginCommand, runHook } from './plugins.mjs';
+import { explain } from './explain.mjs';
+import { readJson, toPosix } from './util/common.mjs';
+import { startWebServers } from './util/webserver.mjs';
+
+export const HELP = `Clear View — see every screen of your product, point at what to change, and let AI agents do it.
+
+Start here
+  clearview                 set up (first time), check everything and open the review gallery
+  clearview setup           look at this project and write clearview.config.mjs  (--agents adds AGENTS.md/CLAUDE.md notes)
+  clearview up              capture + flows + map + audit + build, then open the gallery
+  clearview explain         plain-language summary of how the product is doing
+
+Look
+  capture                   screenshot every page on every device, with checks
+  flows                     record scripted journeys (step screenshots + video)
+  map                       database diagrams and an infrastructure map
+  audit                     health report: speed, accessibility, security, broken links, gaps
+  stress                    short load test of public pages (local hosts only by default)
+  build                     rebuild the gallery from what was captured
+  serve                     open the gallery and save notes into the repo
+  discover                  list the pages found in the code
+
+Work with AI agents
+  tasks                     list tasks (--agent codex|claude|human, --state todo|doing|review|done)
+  tasks next --agent <a>    print the next brief for an agent and mark it started
+  tasks brief <id>          print one brief
+  tasks done <id> --agent <a> [--note ".."] [--output file]   hand work back
+  tasks approve|reopen|assign <id> [--to codex]
+  mcp                       run the MCP server for Claude Code, Codex and other MCP clients
+  review list|add|reply|resolve|reopen|import|md
+
+Share
+  export images|pdf|open-design   copy screenshots, print a PDF, or send to Open Design
+
+Options: -c/--config <file> · --app <id> · --device <name> · --only <regex> · --flow <name> · --port <n> · --json
+`;
+
+function opts(argv) {
+  return parseArgs({
+    args: argv, allowPositionals: true, strict: false,
+    options: {
+      config: { type: 'string', short: 'c' }, app: { type: 'string' }, device: { type: 'string' }, only: { type: 'string' }, flow: { type: 'string' },
+      port: { type: 'string' }, project: { type: 'string' }, 'dry-run': { type: 'boolean' }, json: { type: 'boolean' }, open: { type: 'boolean' },
+      screen: { type: 'string' }, x: { type: 'string' }, y: { type: 'string' }, text: { type: 'string' }, note: { type: 'string' }, author: { type: 'string' },
+      link: { type: 'string', multiple: true }, output: { type: 'string', multiple: true }, agent: { type: 'string' }, state: { type: 'string' }, to: { type: 'string' },
+      help: { type: 'boolean', short: 'h' }, out: { type: 'string' }, agents: { type: 'boolean' }, force: { type: 'boolean' }, 'no-serve': { type: 'boolean' },
+      'no-deps': { type: 'boolean' }, concurrency: { type: 'string' }, seconds: { type: 'string' }, 'allow-remote': { type: 'boolean' }, final: { type: 'boolean' },
+    },
+  });
+}
+
+export function rolesFor(config) {
+  const a = config.agents ?? {};
+  return { ...DEFAULT_ROLES, ...a, roles: { ...DEFAULT_ROLES.roles, ...(a.roles ?? {}) }, agents: { ...DEFAULT_ROLES.agents, ...(a.agents ?? {}) } };
+}
+const meta = (config) => ({ manifest: loadManifest(config), roles: rolesFor(config), galleryRel: toPosix(path.relative(config.review.dir, config.outDir)) || '.' });
+
+async function up(config, o) {
+  const stop = await startWebServers(config);
+  try {
+    console.log('1/5  Capturing every page…');
+    await capture(config, o);
+    if (config.flows.length) { console.log('2/5  Recording flows…'); await runFlows(config, { only: o.flow }); }
+  } finally { await stop(); }
+  console.log('3/5  Mapping data and infrastructure…');
+  if (config.map !== false) await buildMap(config);
+  console.log('4/5  Checking health…');
+  const health = await audit(config, { deps: !o['no-deps'] });
+  console.log('5/5  Building the gallery…');
+  const r = buildGallery(config);
+  await runHook(config, 'afterBuild', { outDir: config.outDir });
+  console.log('\n' + plainSummary(health).join('\n'));
+  if (o['no-serve']) { console.log(`\nGallery: ${r.file}`); return 0; }
+  return serveCmd(config, o);
+}
+
+async function serveCmd(config, o) {
+  buildGallery(config);
+  const { url } = await serve(config, { port: Number(o.port ?? 6450), meta: () => meta(config) });
+  console.log(`\nClear View is open at ${url}\nNotes you leave are saved in ${toPosix(path.relative(process.cwd(), config.review.dir)) || '.'}/. Press Ctrl+C to stop.`);
+  return new Promise(() => {});
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const { values: o, positionals: [cmd, sub, ...rest] } = opts(argv);
+  if (cmd === 'help' || o.help) { console.log(HELP); return 0; }
+  if (cmd === 'setup' || cmd === 'init' || (!cmd && !o.config && !findConfig())) {
+    const r = setup(process.cwd(), { agents: o.agents, force: o.force });
+    console.log(r.created ? `Wrote ${path.basename(r.file)} with ${r.apps.length} app(s): ${r.apps.map((a) => `${a.name} (:${a.port})`).join(', ') || 'none found, edit the file'}.` : `${path.basename(r.file)} already exists (use --force to rewrite).`);
+    if (r.dbs.length) console.log(`Found database schemas: ${r.dbs.map((d) => d.file ?? d.dir).join(', ')}`);
+    if (r.ignored.length) console.log(`Added to .gitignore: ${r.ignored.join(', ')}`);
+    if (r.docs.length) console.log(`Added Clear View notes for agents to ${r.docs.join(' and ')}.`);
+    console.log('\nNext: start your app, then run  clearview up');
+    return 0;
+  }
+  const config = await loadConfig(o.config);
+  switch (cmd ?? 'up') {
+    case 'up': return up(config, o);
+    case 'doctor': return doctor(config);
+    case 'discover': {
+      const plan = planAll(config, o);
+      if (o.json) { console.log(JSON.stringify(plan.map(({ app, routes, screens, skipped }) => ({ app: app.id, routes, screens: screens.map(({ prepare, ...s }) => s), skipped })), null, 2)); return 0; }
+      for (const { app, routes, screens, skipped } of plan) {
+        console.log(`\n${app.name} (${app.baseUrl}) — ${routes.length} routes in code, ${screens.length} pages planned, ${skipped.length} skipped`);
+        for (const s of screens) console.log(`  ${s.auth ? '🔒' : '  '} ${(s.path ?? '').padEnd(40)} ${s.name}`);
+        for (const s of skipped) console.log(`  ⤼  ${s.pattern.padEnd(40)} ${s.reason}`);
+      }
+      return 0;
+    }
+    case 'capture': { const stop = await startWebServers(config); const r = await capture(config, o).finally(stop); await runHook(config, 'afterCapture', { manifest: r.manifest }); console.log(`\nCaptured ${r.count} shots.`); buildGallery(config); return 0; }
+    case 'flows': { const stop = await startWebServers(config); await runFlows(config, { only: o.flow }).finally(stop); buildGallery(config); return 0; }
+    case 'map': { await buildMap(config); buildGallery(config); console.log(`Map → ${path.join(config.outDir, 'MAP.md')}`); return 0; }
+    case 'audit': { const h = await audit(config, { deps: !o['no-deps'] }); buildGallery(config); console.log('\n' + plainSummary(h).join('\n') + `\n\nDetails: ${path.join(config.outDir, 'HEALTH.md')}`); return 0; }
+    case 'stress': { await stress(config, { concurrency: Number(o.concurrency ?? 8), seconds: Number(o.seconds ?? 10), allowRemote: o['allow-remote'], app: o.app }); return 0; }
+    case 'explain': return explainCmd(config);
+    case 'build': { const r = buildGallery(config); console.log(`Gallery: ${r.screens} pages, ${r.flows} flows → ${r.file}`); return 0; }
+    case 'serve': return serveCmd(config, o);
+    case 'mcp': await runMcp(config); return 0;
+    case 'agents': { const w = writeAgentDocs(config.root); console.log(w.length ? `Updated ${w.join(', ')}` : 'Agent notes already up to date.'); return 0; }
+    case 'coverage': { const cov = computeCoverage(loadManifest(config)); console.log(o.json ? JSON.stringify(cov, null, 2) : coverageMarkdown(cov, config.name)); return 0; }
+    case 'export': {
+      if (sub === 'images') { const r = exportImages(config, { dest: o.out }); console.log(`${r.count} images → ${r.dir}`); return 0; }
+      if (sub === 'pdf') { const r = await exportPdf(config, { dest: o.out, devices: o.device ? [o.device] : null }); console.log(`${r.pages} pages → ${r.file}`); return 0; }
+      if (sub === 'open-design') { const r = await exportOpenDesign(config, { project: o.project, dryRun: o['dry-run'] }); console.log(`Open Design: ${r.written} artifacts written to ${r.dir}${o['dry-run'] ? '' : `, ${r.created} created, ${r.failed} failed (project ${r.project})`}`); return r.failed ? 1 : 0; }
+      console.error('export needs images, pdf or open-design'); return 2;
+    }
+    case 'tasks': return tasksCmd(config, sub, rest, o);
+    case 'review': return reviewCmd(config, sub, rest, o);
+    default: {
+      const fn = await pluginCommand(config, cmd);
+      if (fn) return (await fn({ config, args: [sub, ...rest].filter(Boolean), options: o })) ?? 0;
+      console.error(`Unknown command "${cmd}".\n\n${HELP}`); return 2;
+    }
+  }
+}
+
+function explainCmd(config) {
+  const h = readJson(path.join(config.outDir, 'health.json'), null);
+  if (!h) { console.log('Nothing checked yet. Start your app and run: clearview up'); return 1; }
+  console.log(`\n${plainSummary(h).join('\n')}\n`);
+  for (const [k, n] of Object.entries(h.counts).sort((a, b) => b[1] - a[1])) {
+    const e = explain(k);
+    console.log(`• ${e.title} — ${n}\n  ${e.plain}\n  Why it matters: ${e.why}\n`);
+  }
+  console.log('Open the gallery to see each one on the actual page: clearview serve');
+  return 0;
+}
+
+function tasksCmd(config, sub, rest, o) {
+  const dir = config.review.dir;
+  const m = meta(config);
+  const index = readJson(path.join(config.outDir, 'index.json'), null);
+  const isId = sub && sub.startsWith('c_');
+  const id = isId ? sub : rest[0];
+  switch (!sub || isId ? 'list' : sub) {
+    case 'list': {
+      const list = listTasks(dir, { agent: o.agent, state: o.state, roles: m.roles });
+      if (o.json) { console.log(JSON.stringify(list, null, 2)); return 0; }
+      if (!list.length) { console.log('No tasks. Leave notes in the gallery (clearview serve) to create some.'); return 0; }
+      const finished = new Set(list.filter((t) => t.state === 'done' || t.state === 'review').map((t) => t.id));
+      for (const t of list) console.log(`${t.state.padEnd(6)} ${t.owner.padEnd(7)} ${t.kind.padEnd(7)} ${t.id}  ${t.text.split('\n')[0].slice(0, 90)}${t.blockedBy && !finished.has(t.blockedBy) ? `  (waits for ${t.blockedBy})` : ''}`);
+      return 0;
+    }
+    case 'next': {
+      if (!o.agent) { console.error('Pass --agent codex or --agent claude'); return 2; }
+      const t = nextTask(dir, o.agent, m);
+      if (!t) { console.log(`Nothing waiting for ${o.agent}.`); return 0; }
+      startTask(dir, t.id, o.agent, m);
+      console.log(taskBrief(t, { config, manifest: m.manifest, index }));
+      return 0;
+    }
+    case 'brief': { const t = loadReview(dir).comments.find((c) => c.id === id); if (!t) { console.error(`No task ${id}`); return 1; } console.log(taskBrief(t, { config, manifest: m.manifest, index })); return 0; }
+    case 'start': { const t = startTask(dir, id, o.agent ?? 'agent', m); console.log(`${t.id} → doing`); return 0; }
+    case 'done': { const t = completeTask(dir, id, { agent: o.agent, note: o.note, outputs: o.output ?? [], final: o.final }, m); console.log(`${t.id} → ${t.state}`); return 0; }
+    case 'approve': { const t = approveTask(dir, id, { by: o.author }, m); console.log(`${t.id} → ${t.state}`); return 0; }
+    case 'reopen': { const t = reopenTask(dir, id, { by: o.author, note: o.note }, m); console.log(`${t.id} → ${t.state}`); return 0; }
+    case 'assign': { const t = assignTask(dir, id, o.to ?? o.agent, m); console.log(`${t.id} → ${t.owner}`); return 0; }
+    default: console.error('tasks needs list, next, brief, start, done, approve, reopen or assign'); return 2;
+  }
+}
+
+function reviewCmd(config, sub, rest, o) {
+  const dir = config.review.dir;
+  const m = meta(config);
+  switch (sub ?? 'list') {
+    case 'list': {
+      const list = loadReview(dir).comments.filter((c) => !o.open || c.status !== 'resolved');
+      if (o.json) { console.log(JSON.stringify(list, null, 2)); return 0; }
+      if (!list.length) { console.log('No notes yet.'); return 0; }
+      for (const c of list) {
+        const screen = m.manifest.screens.find((s) => s.id === c.screen);
+        console.log(`${c.status === 'resolved' ? '✓' : '•'} ${c.id}  ${c.flow ? `flow ${c.flow} step ${c.step}` : `${c.screen} (${c.device ?? 'any'})`}${c.x != null ? ` @ ${Math.round(c.x * 100)}%,${Math.round(c.y * 100)}%` : ''}`);
+        console.log(`    ${c.text.replace(/\n/g, '\n    ')}`);
+        if (screen?.url) console.log(`    url: ${screen.url}`);
+        for (const l of c.links ?? []) console.log(`    ref: ${l}`);
+      }
+      return 0;
+    }
+    case 'add': { const c = addComment(dir, { screen: o.screen, device: o.device, x: o.x, y: o.y, text: o.text, author: o.author ?? config.review.author, links: o.link }, m); console.log(`Added ${c.id} (${c.kind} → ${c.owner})`); return 0; }
+    case 'resolve': case 'reopen': { const c = updateComment(dir, rest[0], { status: sub === 'resolve' ? 'resolved' : 'open', reply: o.note, author: o.author ?? config.review.author ?? 'agent' }, m); console.log(`${c.id} → ${c.status}`); return 0; }
+    case 'reply': { const c = updateComment(dir, rest[0], { reply: o.text, author: o.author ?? o.agent ?? config.review.author }, m); console.log(`Replied on ${c.id}`); return 0; }
+    case 'import': { const n = importComments(dir, JSON.parse(fs.readFileSync(rest[0], 'utf8')), m); console.log(`Imported ${n} new notes into ${dir}`); return 0; }
+    case 'md': { saveReview(dir, loadReview(dir), m); console.log(`Wrote ${path.join(dir, 'REVIEW.md')} and TASKS.md`); return 0; }
+    default: console.error('review needs list, add, reply, resolve, reopen, import or md'); return 2;
+  }
+}
+
+async function doctor(config) {
+  let ok = true;
+  const line = (good, msg) => { if (!good) ok = false; console.log(`${good ? '✓' : '✗'} ${msg}`); };
+  line(true, `config ${config.file} — ${config.apps.length} apps, ${config.flows.length} flows`);
+  try { const { launch } = await import('./capture/browser.mjs'); const b = await launch(config); line(true, `browser ${b.version()}`); await b.close(); }
+  catch (e) { line(false, `browser: ${e.message.split('\n')[0]} — run: npx playwright install chromium`); }
+  for (const app of config.apps) {
+    try { const r = await fetch(app.baseUrl, { redirect: 'manual', signal: AbortSignal.timeout(8000) }); line(true, `${app.name}: ${app.baseUrl} answers ${r.status}`); }
+    catch (e) { line(false, `${app.name}: ${app.baseUrl} is not running (${e.cause?.code ?? e.message}). Start it first.`); }
+  }
+  const { resolveSecret } = await import('./config.mjs');
+  for (const [name, p] of Object.entries(config.auth ?? {})) {
+    if (p.type && p.type !== 'form') { line(true, `sign-in ${name}: ${p.type}`); continue; }
+    line(!!resolveSecret(p.username, config.baseDir) && !!resolveSecret(p.password, config.baseDir), `sign-in ${name}: credentials ${resolveSecret(p.password, config.baseDir) ? 'found' : 'missing'}`);
+  }
+  return ok ? 0 : 1;
+}

@@ -1,0 +1,7 @@
+(proxy) {
+	reverse_proxy 127.0.0.1:{args[0]}
+}
+
+demo.example.test {
+	import proxy 4455
+}

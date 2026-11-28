@@ -1,0 +1,70 @@
+{
+  "name": "clear-view",
+  "version": "0.1.0",
+  "description": "See every screen of your web product, point at what should change, and let AI agents (Codex, Claude Code) do it. Screenshots, health checks, maps and an agent task pipeline.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "clearview": "bin/clearview.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.mjs"
+    }
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "lint": "node scripts/lint.mjs",
+    "ci": "node scripts/ci-local.mjs",
+    "example:basic": "node bin/clearview.mjs up --no-serve -c examples/basic/clearview.config.mjs",
+    "licenses": "node scripts/licenses.mjs --write"
+  },
+  "keywords": [
+    "ui-review",
+    "screenshots",
+    "playwright",
+    "design-review",
+    "visual-feedback",
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "mcp",
+    "accessibility",
+    "erd",
+    "mermaid",
+    "infrastructure-map",
+    "nextjs"
+  ],
+  "dependencies": {
+    "axe-core": "^4.14.1",
+    "mermaid": "^11.12.0",
+    "playwright": "^1.56.0",
+    "yaml": "^2.8.1"
+  },
+  "optionalDependencies": {
+    "pg": "^8.16.3"
+  },
+  "packageManager": "pnpm@11.5.0",
+  "author": "NoticedXAaryan",
+  "homepage": "https://github.com/NoticedXAaryan/ClearView#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NoticedXAaryan/ClearView.git"
+  },
+  "bugs": {
+    "url": "https://github.com/NoticedXAaryan/ClearView/issues"
+  },
+  "types": "src/index.d.ts"
+}

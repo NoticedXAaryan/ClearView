@@ -1,0 +1,59 @@
+# Architecture
+
+Clear View is a Node.js CLI (ES modules, no build step) plus a static browser gallery. Everything runs on the user's machine.
+
+## Pipeline
+
+```
+config (clearview.config.mjs)
+   │
+   ├─ discover ── routes from source (Next app/pages, React Router) + config screens → plan
+   ├─ capture ─── Playwright: per (auth profile × device) context → screenshot + checks + measurements → manifest.json
+   ├─ flows ───── user scripts with step() → step screenshots + video → manifest.json (flows)
+   ├─ map ─────── db readers + infra scanner → map/map.json, MAP.md, *.mmd, *.dbml
+   ├─ audit ───── manifest + repo + npm audit + link checks → health.json, HEALTH.md
+   ├─ build ───── coverage + UI map + agent index + data.js + index.html + assets/ → static gallery
+   └─ serve ───── 127.0.0.1 HTTP server: gallery files + notes API → clearview-review/
+                       ▲
+   agents ─── CLI (`tasks …`) or MCP (`clearview mcp`) read/write the same clearview-review/comments.json
+```
+
+## Files Clear View writes
+
+In the user's project:
+
+| Path | Committed? | Contents |
+|---|---|---|
+| `clearview.config.mjs` | yes | apps, devices, auth profiles (references to secrets, not values), flows, map, agents |
+| `clearview.secrets.json` | **no** (git-ignored) | test passwords etc. |
+| `.clearview/` | **no** (git-ignored) | `manifest.json`, `shots/`, `flows/`, `map/`, `health.json`, `HEALTH.md`, `MAP.md`, `COVERAGE.md`, `coverage.json`, `index.json`, `AGENT_INDEX.md`, `stress.json`, `data.js`, `index.html`, `assets/`, `export/` |
+| `clearview-review/` | yes | `comments.json` (source of truth for notes and tasks), `REVIEW.md`, `TASKS.md`, `attachments/`, `assets/<task>/` (agent deliverables) |
+
+## Key shapes
+
+**manifest.json** `{ project, generatedAt, apps: [{ id, name, baseUrl, routes: [{ pattern, source, router, excluded }], skipped }], screens: [Screen], flows: [Flow] }`
+
+Screen: `{ id: "<appId>/<slug>", app, appId, name, path, url, pattern, source, auth, shots: { [device]: Shot } }`
+
+Shot: `{ file, status, finalUrl, title, heading, issues: [Issue], capturedAt, viewport, perf: { ttfb, domReady, load, lcp, cls, requests, kb }, a11y: [{ id, impact, help, nodes, target }], headers, meta, links }`
+
+Issue: `{ kind, severity: "error"|"warn"|"info", message, detail?, rule? }` — every `kind` must exist in `src/explain.mjs`.
+
+**comments.json** `{ version: 1, comments: [Note] }`
+
+Note: `{ id, screen | flow+step, device, x, y | box: { x, y, w, h }, text, author, links, attachments, replies, context, kind, owner, state: todo|doing|review|done, status: open|resolved, log, outputs, inputs?, parent?, blockedBy?, createdAt, updatedAt }`. Coordinates are fractions of the screenshot. `status` is kept for compatibility and mirrors `state === "done"`.
+
+## Modules
+
+- `config.mjs`: `normalizeConfig` fills defaults; `resolveSecret` handles `{ env }`, `{ file, key }`, functions and strings.
+- `discover/index.mjs`: pure functions over the file system; `planScreens` merges discovered routes with config screens and applies `params` (global or per-pattern), `public`, `exclude`.
+- `capture/browser.mjs`: launches Chromium (falls back to installed Chrome), builds contexts per device, signs in (form, script, storageState) with one retry.
+- `capture/checks.mjs` + `analyze/page.mjs`: findings from the response, DOM, console, network, Performance API and axe-core.
+- `capture/flows.mjs`: runs user flows with `step`, `click`, `openPage`, records video, stores step times.
+- `agents/tasks.mjs`: routing (`routeNote`), state transitions, Codex→Claude follow-ups, `taskBrief`. The gallery mirrors the routing regexes in `app.js`; keep them in sync.
+- `agents/mcp.mjs`: JSON-RPC 2.0 over stdio, protocol `2025-06-18`, tools only.
+- `analyze/audit.mjs`: scores, security, secrets (`git ls-files`), dependency audit (pnpm/npm/yarn), broken links (never follows sign-out links).
+- `map/db/*`: every reader returns the shared model in `model.mjs`; `map/infra.mjs` builds a graph of nodes/edges/env names and renders Mermaid.
+- `gallery/build.mjs`: writes `data.js` (`window.CLEARVIEW = …`, safely inlined) and copies client assets; `gallery/client/app.js` renders everything with a tiny `h()` helper.
+- `review/server.mjs`: static files + notes API; host allow-list, same-origin writes, path containment, range requests for video.
+- `plugins.mjs`: loads plugin modules/objects, runs hooks, exposes plugin commands.

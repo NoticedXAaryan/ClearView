@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:18
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_PASSWORD: example-only
+  web:
+    build: .
+    ports: ["4455:4455"]
+    depends_on: [db]
+    environment:
+      - DATABASE_URL
+      - SESSION_SECRET

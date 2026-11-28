@@ -1,0 +1,8 @@
+[Unit]
+Description=API server
+Requires=api-migrate.service
+[Service]
+WorkingDirectory=/srv/mono/apps/api
+Environment="NODE_ENV=production" "PORT=4100"
+Environment=SECRET_TOKEN=do-not-copy
+ExecStart=/usr/bin/node /srv/mono/apps/api/src/server.js
