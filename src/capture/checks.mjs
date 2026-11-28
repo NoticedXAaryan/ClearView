@@ -5,18 +5,24 @@ export function watchPage(page, config, origin) {
   const events = { console: [], pageErrors: [], requests: [] };
   const ignoredConsole = (text) => config.checks.ignoreConsole.some((p) => (p instanceof RegExp ? p.test(text) : text.includes(p)));
   const ignoredRequest = (url) => config.checks.ignoreRequests.some((p) => (p instanceof RegExp ? p.test(url) : url.includes(p)));
+  const ownPath = (url) => {
+    const target = new URL(url);
+    return target.origin === origin ? target.pathname : null;
+  };
   const onConsole = (msg) => { if (msg.type() === 'error' && !ignoredConsole(msg.text())) events.console.push(msg.text().slice(0, 300)); };
   const onPageError = (err) => { const t = String(err?.message ?? err).slice(0, 300); if (!ignoredConsole(t)) events.pageErrors.push(t); };
   const onResponse = (res) => {
     const url = res.url();
-    if (res.status() >= 400 && url.startsWith(origin) && !ignoredRequest(url) && res.request().resourceType() !== 'document') {
-      events.requests.push(`${res.status()} ${res.request().method()} ${url.slice(origin.length) || '/'}`);
+    const route = ownPath(url);
+    if (res.status() >= 400 && route && !ignoredRequest(url) && res.request().resourceType() !== 'document') {
+      events.requests.push(`${res.status()} ${res.request().method()} ${route}`);
     }
   };
   const onFailed = (req) => {
     const url = req.url();
     const failure = req.failure()?.errorText ?? '';
-    if (url.startsWith(origin) && !ignoredRequest(url) && !/ERR_ABORTED/.test(failure)) events.requests.push(`failed ${req.method()} ${url.slice(origin.length) || '/'} ${failure}`);
+    const route = ownPath(url);
+    if (route && !ignoredRequest(url) && !/ERR_ABORTED/.test(failure)) events.requests.push(`failed ${req.method()} ${route} ${failure}`);
   };
   page.on('console', onConsole);
   page.on('pageerror', onPageError);

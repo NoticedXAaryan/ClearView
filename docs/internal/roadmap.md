@@ -1,11 +1,12 @@
 # Roadmap
 
 ## Next
-- Brand: extend the gallery's focus mark into a full icon set and social preview.
-- Agent connections: add first-class Antigravity setup and a configurable way to connect any compatible AI agent. Reuse task briefs, assignment and review across Codex, Claude Code and custom agents.
-- Reference discovery: accept requests like “pull references for this button” in the context of a screen or selection. Start with permitted Pinterest, Dribbble, Behance and other design sources, and support expanding to 50 sources where access and quality justify it.
+- Brand: extend the layered-screen mark into a full icon set and social preview.
+- Agent setup: detect and verify connections that the user has configured and add a guided first-run experience.
+- Reference discovery: add optional provider adapters to find results inside the workspace. Start with approved provider interfaces and expand as access and quality justify it.
 - Reference quality: return a short, deduplicated list with source links and why each pattern fits the request. Suggest concrete component changes with accessibility and design-system considerations. Keep changes behind the existing human review flow.
 - Visual diff: compare a screen with its previous capture and show what changed on the "Ready to check" card.
+- Backend evidence: consider optional span correlation with a project's own tracing tools for work beyond the request boundary.
 - More route discovery: Remix/React Router v7 file routes, SvelteKit, Nuxt, Astro, Angular.
 - Interactive states: capture hover/open-menu/modal states declared in config.
 - GitHub integration plugin: turn notes into issues and link pull requests back to tasks (only on explicit command).

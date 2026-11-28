@@ -9,6 +9,7 @@ import { loadManifest } from '../capture/capture.mjs';
 import { loadReview, addComment, updateComment } from '../review/store.mjs';
 import { listTasks, nextTask, startTask, completeTask, taskBrief, rolesFor } from './tasks.mjs';
 import { readJson, toPosix } from '../util/common.mjs';
+import { journeyTrace, projectSettings } from '../analyze/inspect.mjs';
 
 const PROTOCOL = '2025-06-18';
 
@@ -90,6 +91,16 @@ export function mcpTools(config) {
       description: 'The health report in plain language plus details: scores, slowest pages, security, broken links, what is missing.',
       inputSchema: s({}),
       run: () => text(readJson(path.join(config.outDir, 'health.json'), 'No health report yet. Run `clearview audit`.')),
+    },
+    clearview_journey_trace: {
+      description: 'Read a recorded journey by ID or name, with screenshots, actions, same-app request metadata and selected backend timings.',
+      inputSchema: s({ journey: { type: 'string' } }, ['journey']),
+      run: ({ journey }) => text(journeyTrace(config, journey) ?? 'No matching recorded journey.'),
+    },
+    clearview_project_settings: {
+      description: 'List environment variable names, where they are declared, and which project files or services use them. Optionally filter by name.',
+      inputSchema: s({ query: { type: 'string' } }),
+      run: ({ query = '' } = {}) => text(projectSettings(config, query)),
     },
   };
 }

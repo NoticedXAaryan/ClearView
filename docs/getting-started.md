@@ -2,7 +2,7 @@
 
 ## 1. Requirements
 
-- [Node.js](https://nodejs.org) 20.11 or newer (`node -v` to check).
+- [Node.js](https://nodejs.org) 22.13 or newer (`node -v` to check).
 - Your web app running on your computer, for example with `npm run dev`.
 
 ## 2. Set up

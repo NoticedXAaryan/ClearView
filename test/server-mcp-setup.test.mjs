@@ -41,6 +41,10 @@ test('review server saves notes, refuses cross-site writes and foreign hosts, an
     assert.equal((await (await fetch(base + '/api/review')).json()).comments[0].id, c.id);
     const evil = await fetch(base + '/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.test' }, body: JSON.stringify({ screen: 's', text: 'x' }) });
     assert.equal(evil.status, 403);
+    for (const endpoint of ['/api/capture', '/api/agents']) {
+      const reply = await fetch(base + endpoint, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.test' }, body: '{}' });
+      assert.equal(reply.status, 403);
+    }
     assert.equal(await rawGet(base, '/api/review', { host: 'attacker.test' }), 403);
     assert.notEqual(await rawGet(base, '/../../secret.txt', {}), 200);
     const trav = await fetch(base + '/..%2F..%2Fsecret.txt');

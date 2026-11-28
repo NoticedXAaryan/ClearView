@@ -3,6 +3,9 @@ export type Secret = string | { env: string } | { file: string; key?: string } |
 
 export interface Device {
   viewport: { width: number; height: number };
+  screen?: { width: number; height: number };
+  label?: string;
+  category?: string;
   deviceScaleFactor?: number;
   isMobile?: boolean;
   hasTouch?: boolean;
@@ -50,7 +53,7 @@ export interface FlowContext {
   page: any;
   context: any;
   step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean }) => Promise<any>;
-  click: (patterns: RegExp | string | (RegExp | string)[]) => Promise<string | null>;
+  click: (patterns: RegExp | string | (RegExp | string)[], label?: string) => Promise<string | null>;
   clickText: (page: any, patterns: RegExp | string | (RegExp | string)[]) => Promise<string | null>;
   openPage: (opts?: { device?: string; auth?: string | null }) => Promise<any>;
   sleep: (ms: number) => Promise<void>;
@@ -69,6 +72,7 @@ export interface Flow {
   startPath?: string;
   startUrl?: string;
   video?: boolean;
+  trace?: false | { routes?: string[]; phases?: string[] };
   description?: string;
   run: (ctx: FlowContext) => Promise<void>;
 }

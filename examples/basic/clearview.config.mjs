@@ -31,12 +31,13 @@ export default {
       app: 'web',
       startPath: '/signup',
       description: 'Three-step sign-up; the video shows the step transitions.',
+      trace: { routes: ['/signup', '/api/plans', '/api/plans/:tier'], phases: ['lookup', 'encode'] },
       run: async ({ step, click, sleep }) => {
         await step('Your name');
-        await click([/^continue$/]);
+        await click([/^continue$/], 'Continue');
         await sleep(500);
         await step('Pick a plan');
-        await click([/starter/]);
+        await click([/starter/], 'Choose Starter');
         await sleep(500);
         await step('All set');
       },

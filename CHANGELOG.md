@@ -4,7 +4,22 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 ## [Unreleased]
 
+### Added
+
+- Project overview, searchable screenshot library, and keyboard-operable Capture, Compare and Checks tabs.
+- Thirteen additional capture presets, including MacBook Air and Pro, iPhone, Galaxy, Pixel, foldable and tablet sizes. Capture a single device from the gallery.
+- Board and list task views, an owner filter, and local task routing shared by the gallery, CLI and MCP.
+- Connection setup for Antigravity, Codex, Claude Code, Cursor and compatible MCP clients. The References view creates screen-linked research briefs and supports a Lazyweb handoff.
+- CLI commands for presets, agent setup, routing and design references.
+- A per-step request inspector for recorded Journeys, with allow-listed backend timings and a settings inventory. Both are available through CLI and MCP.
+
+### Changed
+
+- Rebuilt the workspace shell, screen inspector, project map tabs and review surfaces with spectral gradient cards, original generated artwork and a layered-screen mark.
+- Updated the local demo with responsive layouts that make device comparison visible.
+
 ### Fixed
+- CI runs on Node 22 and 24; Clear View now requires Node 22.13 or newer (Node 20 is end of life and the pinned pnpm needs 22.13+).
 - Secret scan: fewer false positives (skips tests, examples and archived evidence for low-confidence rules; ignores word-like values such as `autocomplete` tokens).
 - Gallery build finds the Mermaid file even with unusual package layouts.
 

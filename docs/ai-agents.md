@@ -38,6 +38,10 @@ A simple prompt for each agent:
 
 Clear View includes a Model Context Protocol server, so agents can call it as tools.
 
+Open **Integrations** and choose your client to copy a project-specific snippet, or run `clearview connect <client>`. Supported recipes are Codex, Claude Code, Antigravity and Cursor. The generic MCP recipe works with compatible clients that can start a local stdio server. Merge the `clearview` entry into your existing client configuration.
+
+For Antigravity, use its MCP settings and claim tasks as `antigravity`. For any custom client, register an ID and use it with `clearview_next_task` or `clearview tasks next --agent <id>`. [Google Antigravity MCP setup](https://antigravity.google/docs/mcp)
+
 **Claude Code**
 
 ```bash
@@ -54,7 +58,17 @@ args = ["clear-view", "mcp", "-c", "/full/path/to/clearview.config.mjs"]
 
 Tools: `clearview_overview`, `clearview_find_screen`, `clearview_screen_findings`, `clearview_list_tasks`, `clearview_next_task`, `clearview_task_brief`, `clearview_complete_task`, `clearview_reply`, `clearview_add_note`, `clearview_health`.
 
+Use `clearview_journey_trace` to inspect a recorded click and request timing. Use `clearview_project_settings` to locate environment variable names in the project. The same metadata is available from `clearview trace` and `clearview settings`.
+
 ## Changing who does what
+
+Change the default owner by work type in **Integrations**. The choice is saved to `clearview-review/agents.json` and used by the browser, CLI and MCP. Existing tasks keep their assigned owner and can be reassigned from the board.
+
+```bash
+clearview agents add studio-reviewer "Studio reviewer" --note "Component and accessibility review"
+clearview agents route design --to studio-reviewer
+clearview agents list
+```
 
 ```js
 // clearview.config.mjs
@@ -64,7 +78,7 @@ agents: {
 }
 ```
 
-Owners are plain names, so you can use any agent (`'cursor'`, `'gemini'`, `'designer'`) and call `clearview tasks next --agent <name>`.
+Mention a registered owner with `@agent-id` in a note to override the default. Routing recommends an owner by note type. Each client claims its own work through the CLI or MCP.
 
 ## Helping agents find code fast
 
@@ -73,3 +87,5 @@ Owners are plain names, so you can use any agent (`'cursor'`, `'gemini'`, `'desi
 ## Inspiration references
 
 Pinterest, Dribbble, Behance, Awwwards, Mobbin and Figma links are recognised and labelled in briefs. Clear View does not download or copy anything from those sites; agents are told to use references for direction and to create original work.
+
+Use **References** to type a design question and create a research brief for a specific screen. To use Lazyweb, add the MCP URL from `clearview connect lazyweb` to your agent and sign in through the provider. The agent can search for examples, cite originals in its reply and recommend a change for your review. Clear View also offers an [Open Design export](open-design.md) for sharing captured context. [Lazyweb connection instructions](https://design.lazyweb.com/connect)

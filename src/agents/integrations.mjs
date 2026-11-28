@@ -1,3 +1,6 @@
+import { fileURLToPath } from 'node:url';
+
+export const LAZYWEB_MCP = 'https://www.lazyweb.com/mcp';
 export const CONNECTORS = [
   { id: 'codex', name: 'Codex', location: 'Add to your Codex TOML configuration.' },
   { id: 'claude', name: 'Claude Code', location: 'Add to your project’s .mcp.json.' },
@@ -6,9 +9,11 @@ export const CONNECTORS = [
   { id: 'mcp', name: 'Any MCP client', location: 'Add this local stdio server to your client’s MCP configuration.' },
 ];
 
-export function connectionSnippet(client, file = '<absolute path to clearview.config.mjs>') {
-  const command = 'clearview';
-  const args = ['mcp', '--config', file];
+export function connectionSnippet(client, file) {
+  const command = file ? process.execPath : 'clearview';
+  const args = file
+    ? [fileURLToPath(new URL('../../bin/clearview.mjs', import.meta.url)), 'mcp', '--config', file]
+    : ['mcp', '--config', '<absolute path to clearview.config.mjs>'];
   if (client === 'codex') return `[mcp_servers.clearview]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}`;
   return JSON.stringify({ mcpServers: { clearview: { command, args } } }, null, 2);
 }

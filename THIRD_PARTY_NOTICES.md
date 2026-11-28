@@ -27,4 +27,4 @@ No code from these projects is included; we credit them because Clear View's des
 
 ## Icons and artwork
 
-The interface icons are simple line drawings made for Clear View (`src/gallery/client/app.js`). The current logo is a temporary placeholder; see [docs/brand.md](docs/brand.md).
+The interface icons are simple line drawings made for Clear View (`src/gallery/client/app.js`). The Overview header artwork (`src/gallery/client/workspace-art.webp`) and the concept sheet (`docs/assets/workspace-concepts.webp`) are original images generated for this project; their prompts are recorded in [docs/internal/visual-study.md](docs/internal/visual-study.md). The current mark is provisional until the final logo described in [docs/brand.md](docs/brand.md) is supplied.

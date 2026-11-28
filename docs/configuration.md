@@ -65,9 +65,10 @@ Secrets can be a plain string (only for public demo values), `{ env: 'NAME' }`, 
 flows: [{
   name: 'Checkout', app: 'shop', device: 'phone', auth: 'customer', startPath: '/cart', video: true,
   description: 'Pay with a test card.',
+  trace: { routes: ['/cart', '/api/orders/:id'], phases: ['database', 'render'] },
   run: async ({ page, step, click, openPage, sleep, secret, log }) => {
     await step('Cart');
-    await click([/checkout/i]);
+    await click([/checkout/i], 'Checkout');
     await step('Payment form');
     const phone = await openPage({ device: 'phone' });   // another device, e.g. a QR link
     await phone.goto('http://localhost:3000/receipt');
@@ -75,6 +76,10 @@ flows: [{
   },
 }]
 ```
+
+Clear View records document and API requests to the app while a scripted journey runs. Set `trace.routes` to label requests with route patterns such as `/api/orders/:id`. Unknown paths appear as **Unlabelled route**. Pass a public label as the second argument to `click` to identify the action in the recording.
+
+Backend phases are optional. Allow-list phase names with `trace.phases` and have the app emit timings such as `Server-Timing: database;dur=12.5, render;dur=4.2`. Clear View saves the selected names and durations. Set `trace: false` to turn off collection for a journey. [Server-Timing syntax and options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Server-Timing)
 
 ## Maps
 

@@ -1,6 +1,6 @@
 # Maps
 
-`clearview map` (part of `clearview up`) writes `.clearview/MAP.md`, `.clearview/map/map.json`, Mermaid files (`*.mmd`) and DBML files (`*.dbml`), and fills the gallery's Map view.
+`clearview map` (part of `clearview up`) writes `.clearview/MAP.md`, `.clearview/map/map.json`, Mermaid files (`*.mmd`) and DBML files (`*.dbml`), and fills the gallery's Project map view.
 
 ## How pages connect
 

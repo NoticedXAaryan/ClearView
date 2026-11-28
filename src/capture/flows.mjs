@@ -8,6 +8,7 @@ import { inspectPage, issuesFor, watchPage } from './checks.mjs';
 import { loadManifest, saveManifest } from './capture.mjs';
 import { resolveSecret } from '../config.mjs';
 import { slug, sleep, log } from '../util/common.mjs';
+import { recordJourney } from './journey-trace.mjs';
 
 /** Click the first visible, enabled control whose text or aria-label matches one of the patterns, in priority order. */
 export async function clickText(page, patterns) {
@@ -60,6 +61,11 @@ async function runFlow(browser, config, flow) {
   const steps = [];
   const extraContexts = [];
   const watcher = watchPage(page, config, app ? new URL(app.baseUrl).origin : 'http://');
+  const traceOrigin = app?.baseUrl ?? flow.startUrl;
+  const traceRoutes = manifestRoutes(app, config);
+  const trace = flow.trace === false ? null : recordJourney(traceOrigin ? new URL(traceOrigin).origin : null, { routes: traceRoutes, ...(flow.trace ?? {}) });
+  const boundaries = [];
+  trace?.attach(page);
   let error = null;
 
   const step = async (name, opts = {}) => {
@@ -74,6 +80,7 @@ async function runFlow(browser, config, flow) {
     const issues = issuesFor({ status: 200, requestedUrl: target.url(), finalUrl: target.url(), inspection, events: target === page ? { ...watcher.events } : {} });
     watcher.events.console = []; watcher.events.pageErrors = []; watcher.events.requests = [];
     steps.push({ n: steps.length + 1, name: label, file, url: target.url(), device: stepDevice, heading: inspection.heading, issues, t: target === page ? (Date.now() - started) / 1000 : null });
+    if (trace) boundaries.push(trace.checkpoint());
     log(`  ${n} ${label}${issues.some((i) => i.severity !== 'info') ? ' ⚠ ' + issues.map((i) => i.kind).join(',') : ''}`);
     return steps[steps.length - 1];
   };
@@ -83,6 +90,7 @@ async function runFlow(browser, config, flow) {
     extraContexts.push(ctx.context);
     const p = await ctx.context.newPage();
     p.__clearviewDevice = d;
+    trace?.attach(p);
     return p;
   };
 
@@ -90,7 +98,12 @@ async function runFlow(browser, config, flow) {
     if (flow.startPath || flow.startUrl) await page.goto(flow.startUrl ?? app.baseUrl + flow.startPath, { waitUntil: 'domcontentloaded', timeout: config.capture.timeoutMs });
     await flow.run({
       page, context, step, openPage, app, baseUrl: app?.baseUrl, device, sleep, auth,
-      click: (patterns) => clickText(page, patterns),
+      click: async (patterns, label) => {
+        const at = trace?.now();
+        const matched = await clickText(page, patterns);
+        trace?.click(at, matched !== null, label);
+        return matched;
+      },
       clickText,
       secret: (v) => resolveSecret(v, config.baseDir),
       log: (...a) => log('   ', ...a),
@@ -98,6 +111,11 @@ async function runFlow(browser, config, flow) {
   } catch (e) {
     error = String(e.message).split('\n')[0].slice(0, 300);
     await step('error state').catch(() => {});
+  }
+  if (trace) {
+    if (boundaries.length) boundaries[boundaries.length - 1] = trace.checkpoint();
+    const recorded = await trace.finish(boundaries);
+    steps.forEach((s, i) => { s.trace = recorded[i]; });
   }
   watcher.stop();
   const video = page.video();
@@ -118,4 +136,9 @@ async function runFlow(browser, config, flow) {
     durationSec: Math.round((Date.now() - started) / 100) / 10, capturedAt: new Date().toISOString(),
     viewport: contextOptions(config, device).viewport,
   };
+}
+
+function manifestRoutes(app, config) {
+  const discovered = loadManifest(config).apps?.find((a) => a.id === app?.id)?.routes ?? [];
+  return [...new Set([...discovered.map((item) => item.pattern), ...((app?.screens ?? []).map((s) => s.path))].filter((route) => typeof route === 'string' && route.startsWith('/') && !/[?#]/.test(route)))];
 }

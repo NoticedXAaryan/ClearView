@@ -8,7 +8,7 @@ import { loadManifest } from '../capture/capture.mjs';
 import { writeCoverage } from '../coverage.mjs';
 import { loadReview } from '../review/store.mjs';
 import { ensureTask, KIND_WORDS, rolesFor } from '../agents/tasks.mjs';
-import { CONNECTORS, connectionSnippet, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from '../agents/integrations.mjs';
+import { CONNECTORS, connectionSnippet, LAZYWEB_MCP, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from '../agents/integrations.mjs';
 import { DEVICE_PRESETS } from '../capture/presets.mjs';
 import { uiMap, uiMapMermaid, writeAgentIndex } from '../analyze/uimap.mjs';
 import { EXPLAIN, SCORE_HELP } from '../explain.mjs';
@@ -45,6 +45,7 @@ export function buildGallery(config) {
   fs.copyFileSync(path.join(here, 'client', 'app.js'), path.join(assets, 'app.js'));
   fs.copyFileSync(path.join(here, 'client', 'app.css'), path.join(assets, 'app.css'));
   fs.copyFileSync(path.join(here, 'client', 'icon.svg'), path.join(assets, 'icon.svg'));
+  fs.copyFileSync(path.join(here, 'client', 'workspace-art.webp'), path.join(assets, 'workspace-art.webp'));
   {
     const src = mermaidAsset();
     const dest = path.join(assets, 'mermaid.min.js');
@@ -73,7 +74,7 @@ export function buildGallery(config) {
     roleMap: roles.roles,
     noteRules: KIND_WORDS.map(([kind, pattern]) => [kind, pattern.source]),
     connectors: CONNECTORS.map((connector) => ({ ...connector, snippet: connectionSnippet(connector.id) })),
-    research: { sources: REFERENCE_SOURCES, guidance: RESEARCH_GUIDANCE },
+    research: { sources: REFERENCE_SOURCES, guidance: RESEARCH_GUIDANCE, lazywebMcp: LAZYWEB_MCP },
     author: config.review.author,
     reviewPath: toPosix(path.relative(config.root, config.review.dir)) || '.',
     reviewRel: toPosix(path.relative(config.outDir, config.review.dir)) || '.',

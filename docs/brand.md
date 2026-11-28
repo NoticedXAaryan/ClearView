@@ -4,9 +4,11 @@ Clear View helps people inspect a product, point to a specific issue and describ
 
 ## Mark
 
-The gallery mark is two opposing focus corners around a clay-coloured point. The corners suggest a screen crop and the point suggests a review note. The compact silhouette works as a favicon and alongside the Clear View wordmark.
+The gallery mark frames a second, smaller view of the same screen. A single point marks the spot under review. The broad shapes keep the mark legible at favicon size and alongside the Clear View wordmark.
 
-The current SVG is `src/gallery/client/icon.svg`. The gallery uses a cobalt tile, white focus corners and a warm point. Interface backgrounds are slate and the navigation rail is navy. The same gallery mark is used in light and dark themes.
+The SVG is `src/gallery/client/icon.svg`. Aubergine (#27182F), pale lilac (#F5EEFF) and a periwinkle-to-magenta accent define the mark. Light surfaces are pale lilac and dark surfaces are graphite violet. Clay (#A64B32) identifies annotations. The same mark works in both themes.
+
+The Overview uses [original generated glass-pane artwork](../src/gallery/client/workspace-art.webp). The [visual study](internal/visual-study.md) records the concepts and prompts.
 
 ## Future assets
 

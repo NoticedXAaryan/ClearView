@@ -35,3 +35,11 @@ Context: the PicoBooth configuration reveals a private product's routes, domains
 ## 011 — Capture-first gallery (2026-11-28)
 
 The gallery is a review workspace. Slate surfaces and a cobalt action colour give screenshots and status indicators room to stand out. Settings and help sit behind explicit controls. Capture actions stay beside the screenshot and Add note opens a keyboard-accessible dialog. The Agent board shows active work before pickup instructions. The focus-corner mark replaces the gradient placeholder.
+
+## 012 — Project overview, inspection, and handoff (2026-11-28)
+
+The workspace opens on project state and screenshots. A dedicated inspector uses keyboard-operable tabs for captures, comparison, and checks. Named device presets extend one capture at a time. Agent owners and routing are shared by the browser, CLI and stdio MCP. Research produces a task with source links a user or agent can open. Pine and mineral surfaces establish the workspace identity, with clay reserved for annotations. The app uses existing Playwright and browser APIs.
+
+## 013 — Recorded actions and backend evidence (2026-11-28)
+
+Use the recorded journey step as the boundary for inspecting actions and network activity. Collect same-app request metadata, configured route patterns, and selected Server-Timing phases. Keep the current environment inventory searchable by name. Expose both views through the same files the CLI and MCP use. Use original generated artwork and spectral gradients on the overview while keeping inspection surfaces readable.

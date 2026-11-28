@@ -27,7 +27,7 @@ In the user's project:
 | `clearview.config.mjs` | yes | apps, devices, auth profiles (references to secrets, not values), flows, map, agents |
 | `clearview.secrets.json` | **no** (git-ignored) | test passwords etc. |
 | `.clearview/` | **no** (git-ignored) | `manifest.json`, `shots/`, `flows/`, `map/`, `health.json`, `HEALTH.md`, `MAP.md`, `COVERAGE.md`, `coverage.json`, `index.json`, `AGENT_INDEX.md`, `stress.json`, `data.js`, `index.html`, `assets/`, `export/` |
-| `clearview-review/` | yes | `comments.json` (source of truth for notes and tasks), `REVIEW.md`, `TASKS.md`, `attachments/`, `assets/<task>/` (agent deliverables) |
+| `clearview-review/` | yes | `comments.json` (source of truth for notes and tasks), `agents.json` (optional routing and roster overrides), `REVIEW.md`, `TASKS.md`, `attachments/`, `assets/<task>/` (agent deliverables) |
 
 ## Key shapes
 
@@ -49,11 +49,11 @@ Note: `{ id, screen | flow+step, device, x, y | box: { x, y, w, h }, text, autho
 - `discover/index.mjs`: pure functions over the file system; `planScreens` merges discovered routes with config screens and applies `params` (global or per-pattern), `public`, `exclude`.
 - `capture/browser.mjs`: launches Chromium (falls back to installed Chrome), builds contexts per device, signs in (form, script, storageState) with one retry.
 - `capture/checks.mjs` + `analyze/page.mjs`: findings from the response, DOM, console, network, Performance API and axe-core.
-- `capture/flows.mjs`: runs user flows with `step`, `click`, `openPage`, records video, stores step times.
-- `agents/tasks.mjs`: routing (`routeNote`), state transitions, Codex→Claude follow-ups, `taskBrief`. The gallery mirrors the routing regexes in `app.js`; keep them in sync.
+- `capture/flows.mjs`: runs user flows with `step`, `click` and `openPage`, records video and stores step times. `capture/journey-trace.mjs` attaches action and same-origin request metadata to each step.
+- `agents/tasks.mjs`: routing, roster, state transitions, asset follow-ups and `taskBrief`. The gallery receives the same note patterns and resolves owners against the same roster.
 - `agents/mcp.mjs`: JSON-RPC 2.0 over stdio, protocol `2025-06-18`, tools only.
 - `analyze/audit.mjs`: scores, security, secrets (`git ls-files`), dependency audit (pnpm/npm/yarn), broken links (never follows sign-out links).
 - `map/db/*`: every reader returns the shared model in `model.mjs`; `map/infra.mjs` builds a graph of nodes/edges/env names and renders Mermaid.
 - `gallery/build.mjs`: writes `data.js` (`window.CLEARVIEW = …`, safely inlined) and copies client assets; `gallery/client/app.js` renders everything with a tiny `h()` helper.
-- `review/server.mjs`: static files + notes API; host allow-list, same-origin writes, path containment, range requests for video.
+- `review/server.mjs`: static files, notes, routing and one-screen captures. The server uses a host allow-list and checks request origins before writes. Media routes use path containment and support video ranges.
 - `plugins.mjs`: loads plugin modules/objects, runs hooks, exposes plugin commands.

@@ -10,7 +10,10 @@ Run `clearview help` for the short version. All commands accept `-c, --config <f
 | `clearview doctor` | Check config, browser, that apps answer, and that credentials resolve. |
 | `clearview discover [--json]` | List routes found in code and the screens that will be captured. |
 | `clearview capture [--app id] [--device name] [--only regex]` | Screenshot pages with checks. |
+| `clearview devices [--json]` | List additional presets and their viewport dimensions. |
 | `clearview flows [--flow name]` | Run journeys. |
+| `clearview trace "<journey>" [--json]` | Read actions, request metadata and available backend phases for a recorded journey. |
+| `clearview settings [--only <name>] [--json]` | Find environment variable names, declarations and uses from the infrastructure map. |
 | `clearview map` | Databases and infrastructure. |
 | `clearview audit [--no-deps]` | Health report. |
 | `clearview stress [--concurrency 8] [--seconds 10] [--app id] [--allow-remote]` | Load test public pages. |
@@ -32,6 +35,11 @@ Run `clearview help` for the short version. All commands accept `-c, --config <f
 | `clearview review md` | Rewrite `REVIEW.md` and `TASKS.md`. |
 | `clearview mcp` | MCP server over stdio. |
 | `clearview agents` | Refresh the Clear View block in `AGENTS.md`/`CLAUDE.md`. |
+| `clearview agents list [--json]` | List registered owners and task defaults. |
+| `clearview agents add <id> "<name>" [--note "<strengths>"]` | Register a custom task owner. |
+| `clearview agents route <type> --to <id>` | Change the recommended owner for one task type. |
+| `clearview connect <client>` | Print setup for `codex`, `claude`, `antigravity`, `cursor` or `mcp`. Use `lazyweb` for its hosted MCP URL. |
+| `clearview references "<query>" [--json]` | Print search links and a reusable design research brief. |
 | `clearview export images [--out dir]` | Copy screenshots and journey steps. |
 | `clearview export pdf [--device d] [--out file]` | PDF book with pins and notes. |
 | `clearview export open-design [--project id] [--dry-run]` | Open Design artifacts. |

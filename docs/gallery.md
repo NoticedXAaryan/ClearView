@@ -2,11 +2,13 @@
 
 Open it with `clearview serve` (or `clearview up`). It runs at http://localhost:6450 on your machine only.
 
-## Pages
+## Overview and screens
 
-- The sidebar groups captured pages by app and shows their status and open note count. Use **Find a page**, **Issues**, or **With notes** to narrow the list.
-- **Open live page** visits the app. The **Capture** toolbar switches devices and moves between pages.
-- Finding chips sit above the screenshot. Click one to see what it means and why it matters.
+- **Overview** shows the latest capture date, screens that need attention, project health and tasks awaiting review.
+- **Screens** is a searchable screenshot library. Filter by **Needs review** or **With notes**. Open a screen to use **Capture**, **Compare** or **Checks**. Use the sidebar to move to another page.
+- In **Capture**, choose a device and click **Capture screen** if it has no saved image. The gallery checks and saves that viewport. Named presets include MacBooks, iPhone, Galaxy, Pixel, foldables and tablets. They emulate viewport and input settings in the capture browser.
+- In **Compare**, select two devices to see their saved layouts side by side. In **Checks**, click a finding to see what it means and why it matters.
+- **Open live page** visits the app. **Download** saves the selected capture.
 
 ## Pointing at things
 
@@ -22,7 +24,9 @@ Each note shows its number, who owns it, its type and its state. Buttons: **Mark
 
 ## Journeys
 
-The video jumps to the step you select; each step's screenshot accepts pins like a page.
+Select a step to jump to it in **Recording**. In **Requests**, see which scripted click happened, which page or API requests started, and how long they took. Expand **Backend timings** when the application reports configured timing phases. Use the screenshot alongside either tab to leave a note.
+
+Re-record older journeys to collect request metadata. Route names come from project route patterns or the journey configuration. The request inspector stores methods, statuses and durations. It omits request bodies, query values and dynamic path values.
 
 ## Health
 
@@ -30,11 +34,15 @@ Overall score, six area scores, what to fix (most common first, explained), slow
 
 ## Map
 
-Tabs for how pages connect, infrastructure, and each database. Drag to pan, Ctrl/⌘ + scroll or the buttons to zoom. Large databases open "by area"; pick "one table and its links" to focus. See [maps](maps.md).
+Use tabs for page links, infrastructure, project settings and each database. In **Settings**, search a variable by name and expand it to see declarations and uses. Drag diagrams to pan, then use the zoom buttons or Ctrl/⌘ + scroll. Large databases open "by area". Pick "one table and its links" to focus. See [maps](maps.md).
 
 ## Agent board
 
-The board opens on your tasks, grouped by To do, In progress, Ready to check and Done. Click a card's capture or page link to find the note. Click the owner to hand a task to someone else. Expand **How agents pick up tasks** for copyable agent commands.
+Use **Board** or **List** to see tasks grouped by To do, In progress, Ready to check and Done. Filter by owner or reassign a task from its owner menu. Click a capture or page link to find the note. Use **Refresh tasks** to pick up changes made through an agent or the CLI.
+
+## References and integrations
+
+In **References**, type the design decision you are working on. Open the search links yourself or create a research task for a screen. In **Integrations**, register an agent, choose your default owner for each task type and copy MCP connection information. See [AI agents and integrations](ai-agents.md) for Antigravity, Lazyweb and CLI examples.
 
 ## Settings and keys
 

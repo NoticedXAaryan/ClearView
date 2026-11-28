@@ -7,4 +7,4 @@
 - **Lint** (`scripts/lint.mjs`): `node --check` on every file, control characters (scripted edits once turned `\b` into a backspace), stray `debugger`, the old project name.
 - **Licences** (`scripts/licenses.mjs --check`): walks the installed production tree; fails on licences outside the allow-list. `--write` regenerates `docs/licenses.md`.
 - **UI changes:** check in a real browser at 1440×900 and 390×844, in light and dark, with keyboard only, and with reduced motion on.
-- **CI:** `.github/workflows/ci.yml` runs the same steps as `pnpm ci` on Ubuntu and Windows with Node 20 and 22.
+- **CI:** `.github/workflows/ci.yml` runs the same steps as `pnpm ci` on Ubuntu and Windows with Node 22 and 24 (Node 20 is end of life, and pnpm 11 needs 22.13+).

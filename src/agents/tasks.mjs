@@ -29,11 +29,14 @@ export const DEFAULT_ROLES = {
 const routingFile = (config) => path.join(config.review.dir, 'agents.json');
 export function rolesFor(config) {
   const configured = config.agents ?? {};
-  const local = readJson(routingFile(config), {});
+  const local = config.review?.dir ? readJson(routingFile(config), {}) ?? {} : {};
+  const registrations = { ...DEFAULT_ROLES.agents, ...configured.agents, ...local.agents };
   return {
     ...DEFAULT_ROLES, ...configured,
     roles: { ...DEFAULT_ROLES.roles, ...configured.roles, ...local.roles },
-    agents: { ...DEFAULT_ROLES.agents, ...configured.agents, ...local.agents },
+    agents: Object.fromEntries(Object.entries(registrations).map(([id, agent]) => [
+      id, { label: agent?.label ?? id, strengths: agent?.strengths ?? '' },
+    ])),
   };
 }
 
@@ -42,7 +45,7 @@ export function updateAgentRouting(config, input) {
   const current = rolesFor(config);
   if (input.agent) {
     const { id, label, strengths = '' } = input.agent;
-    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,29}$/.test(id) || ['constructor', 'prototype'].includes(id)) {
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,29}$/.test(id) || ['all', 'me', 'constructor', 'prototype'].includes(id)) {
       throw new Error('Use an agent ID with up to 30 lowercase letters, numbers or hyphens.');
     }
     if (Object.hasOwn(current.agents, id)) throw new Error('That agent ID is already registered.');
@@ -73,7 +76,7 @@ export function routeNote(text, { kind, owner } = {}, roles = DEFAULT_ROLES) {
   const k = kind ?? tag ?? KIND_WORDS.find(([, re]) => re.test(text))?.[0] ?? 'fix';
   const roster = roles.agents ?? DEFAULT_ROLES.agents;
   const mention = [...text.matchAll(/(?:^|\s)@([a-z][a-z0-9-]*)\b/gi)].map((m) => m[1].toLowerCase())
-    .find((id) => id === 'me' || Object.hasOwn(roster, id));
+    .find((id) => id === 'me' || Object.hasOwn(roster, id) || Object.values(roles.roles ?? {}).includes(id));
   const o = owner ?? (mention === 'me' ? 'human' : mention) ?? roles.roles?.[k] ?? DEFAULT_ROLES.roles[k] ?? 'claude';
   return { kind: k, owner: o };
 }

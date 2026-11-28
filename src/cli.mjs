@@ -12,8 +12,8 @@ import { buildMap } from './map/index.mjs';
 import { computeCoverage, coverageMarkdown } from './coverage.mjs';
 import { exportImages, exportPdf, exportOpenDesign } from './export/index.mjs';
 import { loadReview, addComment, updateComment, importComments, saveReview } from './review/store.mjs';
-import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, rolesFor } from './agents/tasks.mjs';
-import { CONNECTORS, connectionSnippet, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from './agents/integrations.mjs';
+import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, rolesFor, updateAgentRouting } from './agents/tasks.mjs';
+import { CONNECTORS, connectionSnippet, LAZYWEB_MCP, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from './agents/integrations.mjs';
 import { DEVICE_PRESETS } from './capture/presets.mjs';
 import { runMcp } from './agents/mcp.mjs';
 import { audit, plainSummary } from './analyze/audit.mjs';
@@ -23,6 +23,7 @@ import { pluginCommand, runHook } from './plugins.mjs';
 import { explain } from './explain.mjs';
 import { readJson, toPosix } from './util/common.mjs';
 import { startWebServers } from './util/webserver.mjs';
+import { journeyTrace, projectSettings } from './analyze/inspect.mjs';
 
 export const HELP = `Clear View — see every screen of your product, point at what to change, and let AI agents do it.
 
@@ -35,20 +36,28 @@ Start here
 Look
   capture                   screenshot every page on every device, with checks
   flows                     record scripted journeys (step screenshots + video)
+  trace "<journey>"          inspect recorded actions and request timing
+  settings [--only <name>]  list project setting names and locations
   map                       database diagrams and an infrastructure map
   audit                     health report: speed, accessibility, security, broken links, gaps
   stress                    short load test of public pages (local hosts only by default)
   build                     rebuild the gallery from what was captured
   serve                     open the gallery and save notes into the repo
   discover                  list the pages found in the code
+  devices                   list additional capture presets
 
 Work with AI agents
-  tasks                     list tasks (--agent codex|claude|human, --state todo|doing|review|done)
+  tasks                     list tasks (--agent <id>, --state todo|doing|review|done)
   tasks next --agent <a>    print the next brief for an agent and mark it started
   tasks brief <id>          print one brief
   tasks done <id> --agent <a> [--note ".."] [--output file]   hand work back
   tasks approve|reopen|assign <id> [--to codex]
   mcp                       run the MCP server for Claude Code, Codex and other MCP clients
+  connect <client>          print setup for codex, claude, antigravity, cursor, mcp or lazyweb
+  agents list               list the registered agents and default task owners
+  agents add <id> "<name>"  register a task owner [--note "<strengths>"]
+  agents route <type> --to <id>  change the recommended owner
+  references "<query>"      print design source links and a research brief
   review list|add|reply|resolve|reopen|import|md
 
 Share
@@ -108,6 +117,10 @@ export async function main(argv = process.argv.slice(2)) {
     else for (const [id, d] of Object.entries(DEVICE_PRESETS)) console.log(`${id.padEnd(17)} ${d.label}  ${d.viewport.width} × ${d.viewport.height}`);
     return 0;
   }
+  if (cmd === 'connect' && sub === 'lazyweb') {
+    console.log(LAZYWEB_MCP);
+    return 0;
+  }
   if (cmd === 'references') {
     const query = [sub, ...rest].filter(Boolean).join(' ').trim();
     if (!query) { console.error('Add a search query, for example clearview references "mobile checkout button".'); return 2; }
@@ -150,6 +163,28 @@ export async function main(argv = process.argv.slice(2)) {
     }
     case 'capture': { const stop = await startWebServers(config); const r = await capture(config, o).finally(stop); await runHook(config, 'afterCapture', { manifest: r.manifest }); console.log(`\nCaptured ${r.count} shots.`); buildGallery(config); return 0; }
     case 'flows': { const stop = await startWebServers(config); await runFlows(config, { only: o.flow }).finally(stop); buildGallery(config); return 0; }
+    case 'trace': {
+      const result = journeyTrace(config, [sub, ...rest].filter(Boolean).join(' '));
+      if (!result) { console.error('Choose a recorded journey by name.'); return 2; }
+      if (o.json) console.log(JSON.stringify(result, null, 2));
+      else for (const { n, name, trace } of result.steps) {
+        console.log(`\n${n}. ${name}`);
+        if (!trace) { console.log('  Record this journey again to collect requests.'); continue; }
+        for (const { label, matched, atMs } of trace.actions) console.log(`  +${atMs} ms  ${matched ? 'Click' : 'Missed click'}${label ? ' · ' + label : ''}`);
+        for (const req of trace.requests) {
+          console.log(`  ${req.method} ${req.route} · ${req.status ?? req.outcome} · ${req.durationMs == null ? '—' : req.durationMs + ' ms'}`);
+          for (const phase of req.phases) console.log(`    ${phase.name}${phase.durationMs == null ? '' : ' · ' + phase.durationMs + ' ms'}`);
+        }
+      }
+      return 0;
+    }
+    case 'settings': {
+      const settings = projectSettings(config, o.only ?? '');
+      if (o.json) console.log(JSON.stringify(settings, null, 2));
+      else if (!settings.length) console.log('No settings found. Run clearview map to scan the project.');
+      else for (const { name, declaredIn, usedBy } of settings) console.log(`${name}\n  Declared in: ${declaredIn.join(', ') || '—'}\n  Used by: ${usedBy.join(', ') || '—'}`);
+      return 0;
+    }
     case 'map': { await buildMap(config); buildGallery(config); console.log(`Map → ${path.join(config.outDir, 'MAP.md')}`); return 0; }
     case 'audit': { const h = await audit(config, { deps: !o['no-deps'] }); buildGallery(config); console.log('\n' + plainSummary(h).join('\n') + `\n\nDetails: ${path.join(config.outDir, 'HEALTH.md')}`); return 0; }
     case 'stress': { await stress(config, { concurrency: Number(o.concurrency ?? 8), seconds: Number(o.seconds ?? 10), allowRemote: o['allow-remote'], app: o.app }); return 0; }
@@ -157,7 +192,32 @@ export async function main(argv = process.argv.slice(2)) {
     case 'build': { const r = buildGallery(config); console.log(`Gallery: ${r.screens} pages, ${r.flows} flows → ${r.file}`); return 0; }
     case 'serve': return serveCmd(config, o);
     case 'mcp': await runMcp(config); return 0;
-    case 'agents': { const w = writeAgentDocs(config.root); console.log(w.length ? `Updated ${w.join(', ')}` : 'Agent notes already up to date.'); return 0; }
+    case 'agents': {
+      if (sub === 'list') {
+        const { agents, roles } = rolesFor(config);
+        if (o.json) console.log(JSON.stringify({ agents, roles }, null, 2));
+        else {
+          for (const [id, agent] of Object.entries(agents)) console.log(`${id}  ${agent.label}`);
+          for (const [kind, owner] of Object.entries(roles)) console.log(`${kind} → ${owner}`);
+        }
+        return 0;
+      }
+      if (sub === 'add') {
+        const [id, label] = rest;
+        updateAgentRouting(config, { agent: { id, label, strengths: o.note } });
+        console.log(`Registered ${id}.`);
+        return 0;
+      }
+      if (sub === 'route') {
+        updateAgentRouting(config, { kind: rest[0], owner: o.to });
+        console.log(`${rest[0]} → ${o.to}`);
+        return 0;
+      }
+      if (sub) { console.error('Choose agents list, add or route.'); return 2; }
+      const w = writeAgentDocs(config.root);
+      console.log(w.length ? `Updated ${w.join(', ')}` : 'Agent notes already up to date.');
+      return 0;
+    }
     case 'coverage': { const cov = computeCoverage(loadManifest(config)); console.log(o.json ? JSON.stringify(cov, null, 2) : coverageMarkdown(cov, config.name)); return 0; }
     case 'export': {
       if (sub === 'images') { const r = exportImages(config, { dest: o.out }); console.log(`${r.count} images → ${r.dir}`); return 0; }

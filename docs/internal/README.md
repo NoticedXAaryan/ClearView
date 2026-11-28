@@ -12,3 +12,5 @@ For people and AI agents **developing** Clear View. User documentation lives one
 | [testing.md](testing.md) | Before writing tests or debugging CI |
 | [release.md](release.md) | When publishing a version |
 | [roadmap.md](roadmap.md) | When choosing what to work on next |
+| [product-plan.md](product-plan.md) | Product purpose, rebuild sequence and acceptance criteria |
+| [visual-study.md](visual-study.md) | Generated workspace studies and artwork prompts |

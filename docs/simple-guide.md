@@ -8,20 +8,22 @@ Clear View is like a photographer and an inspector for your website or app. It v
 
 ## What you will see
 
-When Clear View opens in your browser, the menu on the left has five parts:
+Start at **Overview** to see what needs attention. Use the workspace menu to get to the next step.
 
-- **Pages** — a picture of every page. A green dot means it looks fine; orange means something could be better; red means something is broken. Use the arrows (or ← → on your keyboard) to move between pages, and the Desktop / Phone buttons to switch views.
+- **Screens** — a searchable library of page pictures. Open a screen, choose a device and check **Compare** to look at two layouts side by side. **Checks** explains issues in everyday language.
 - **Journeys** — short recordings of someone using the product step by step, like signing up. You can watch the video and see each step as a picture.
 - **Health** — a score out of 100 and a short summary in everyday language: what works, what is slow, what does not fit on phones, and anything risky.
-- **Map** — drawings of how the pages connect, and how the system behind the product is put together.
+- **Project map** — drawings of how the pages connect, and how the system behind the product is put together.
 - **Agent board** — every note you have left, and who is working on it.
+- **References** — search for examples of a design change and ask an agent to find patterns worth trying.
+- **Integrations** — choose who should handle each kind of change and get help connecting an agent.
 
 ## Leaving a note
 
-1. Go to **Pages** and pick a page.
-2. Click on the picture where you want something changed. To mark a bigger area, press and drag.
+1. Go to **Screens** and pick a page.
+2. Choose **Add note** for feedback about the page, or click the spot where you want a change. Drag to mark a bigger area.
 3. Write what you want, in your own words. For example: "This button is hard to see", "Use a friendlier photo here", or "Make this section feel more premium, like these: [paste a Pinterest link]".
-4. Clear View guesses what kind of change it is and who should do it. You can tap a different type or person if it guessed wrong.
+4. Clear View suggests a type and an owner. You can choose a different one before saving.
 5. Press **Save note**.
 
 That is it. You never have to fill in forms or choose priorities.

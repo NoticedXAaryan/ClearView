@@ -1,10 +1,10 @@
 # Clear View
 
-**See every screen of your product. Point at what should change. Let your AI agents do it.**
+**A local workspace for seeing what your product looks like, what needs attention, and who’s working on it.**
 
 Clear View opens your web app in a real browser, takes a picture of every page on desktop and phone, and checks each one for problems: errors, pages wider than a phone, slow loading, accessibility issues and missing security settings. It draws a map of how your pages, servers and database fit together. Then you click on any screenshot, say what you want ("make this heading bigger", "new hero illustration, Pinterest worthy"), and each note becomes a task that an AI agent can pick up with everything it needs to do the work.
 
-It works with the agents you already use. By default **Codex** takes images, icons and animation assets, **Claude Code** takes code, and **you** check the result. You can change who does what.
+Use the **Overview** to see what your latest captures found and what needs a decision. In **Screens**, compare layouts at laptop, iPhone, Samsung, Pixel and tablet sizes. **Agent board** tracks the work through review, and **Integrations** lets you choose which agents own each kind of change.
 
 > Status: early (0.1). It works end to end and is tested on real products; expect rough edges. Issues and pull requests welcome.
 
@@ -12,7 +12,7 @@ It works with the agents you already use. By default **Codex** takes images, ico
 
 ## Start in one minute
 
-You need [Node.js](https://nodejs.org) 20 or newer, and your app running locally (for example `npm run dev`).
+You need [Node.js](https://nodejs.org) 22.13 or newer, and your app running locally (for example `npm run dev`).
 
 ```bash
 # in your project folder
@@ -28,7 +28,7 @@ npm install -g github:NoticedXAaryan/ClearView
 clearview up
 ```
 
-The gallery opens at http://localhost:6450. Use **Add note** for page feedback or click a screenshot to pin a note. Follow progress in **Agent board**. Notes are saved in `clearview-review/` in your project, so they travel with your code.
+The gallery opens at http://localhost:6450. Choose **Screens**, open a capture and select **Compare** to inspect two device layouts. Use **Add note** for page feedback or click a screenshot to pin a note. Follow progress in **Agent board**. Notes and routing are saved in `clearview-review/` in your project.
 
 **Using an AI agent to set it up?** Tell it: *"Set up Clear View in this project: run `npx clear-view setup --agents`, start the app, then run `npx clear-view up --no-serve` and summarise `.clearview/HEALTH.md`."* The `--agents` flag adds a short Clear View section to your `AGENTS.md` and `CLAUDE.md` so every agent knows how to use it.
 
@@ -36,12 +36,15 @@ The gallery opens at http://localhost:6450. Use **Add note** for page feedback o
 
 | | |
 |---|---|
-| **Pages** | A picture of every page on every device, found automatically from your code (Next.js, React Router) plus any screens you list. Signs in with test accounts you provide. |
+| **Screens** | A picture of every page on every device, found automatically from your code (Next.js, React Router) plus any screens you list. Signs in with test accounts you provide. |
 | **Point and note** | Click to drop a pin, drag to mark an area, write what should change. Paste Pinterest, Dribbble or any links as inspiration, or attach an image. No forms to fill in: Clear View guesses the type of change and who should do it, and you can change either with one click. |
 | **Tasks for AI agents** | Every note is a task with a full brief: the screenshot, the exact spot, the live URL, the source file, your references and style direction. Codex and Claude Code get their next task with one command or through MCP. |
-| **Journeys** | Scripted walk-throughs (sign up, checkout) recorded as step pictures and a video, so animation and motion are visible. |
+| **Device comparison** | Capture one page at a named device preset and compare two screenshots side by side. `clearview devices` lists the built-in presets. |
+| **References** | Get source links for a concrete design question and create a research task tied to a screen. An agent with Lazyweb can search for real product patterns and return references for review. |
+| **Integrations** | Generate connection setup for Codex, Claude Code, Antigravity, Cursor or a compatible MCP client. Register a custom CLI agent and set the recommended owner by task type. |
+| **Journeys** | Replay scripted walk-throughs and inspect the application requests each step started. See backend phase timings when your app reports them. |
 | **Health** | One score and plain-language explanations: what works, what is slow, what fails on phones, accessibility problems (axe-core), security headers, cookies, secrets committed to the repo, vulnerable packages, broken links, pages nobody checked. |
-| **Map** | How pages link to each other; your servers, ports, proxies, schedules and settings (names only, never values); and database diagrams from Postgres, Prisma, Drizzle or SQL migrations. |
+| **Project map** | Follow page links, inspect services and database diagrams, and search environment variable names to find where they are declared and used. |
 | **Agent index** | `.clearview/index.json` maps every screen to its route, source file, screenshot and findings, so agents find the right code immediately instead of searching. |
 | **Simple mode** | On by default. Everything is explained in everyday words; switch it off for technical detail. Light, dark or match-your-system theme. |
 
@@ -63,7 +66,7 @@ The gallery opens at http://localhost:6450. Use **Add note** for page feedback o
  you: Agent board → "Ready to check" → Looks good, or Not yet + a reply
 ```
 
-Both agents can also connect over MCP and call tools such as `clearview_next_task` directly. See [docs/ai-agents.md](docs/ai-agents.md).
+Compatible clients can also connect over MCP and call tools such as `clearview_next_task` directly. See [AI agents and integrations](docs/ai-agents.md).
 
 ## Documentation
 

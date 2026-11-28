@@ -22,7 +22,7 @@ pnpm ci                           # everything CI runs: lint, unit + e2e tests, 
 pnpm example:basic                # full run against the demo product in examples/basic
 ```
 
-Requires Node.js 20.11 or newer.
+Requires Node.js 22.13 or newer (the pnpm version this repo pins needs it).
 
 ## How we work
 

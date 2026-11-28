@@ -10,10 +10,10 @@ const named = (label, category, width, height, deviceScaleFactor) => {
 };
 
 export const DEVICE_PRESETS = Object.freeze({
-  'laptop-13': desktop('Laptop · 1366 × 768', 1366, 768),
+  'laptop-13': desktop('Compact laptop', 1366, 768),
   'macbook-air': desktop('MacBook Air · 13-inch', 1440, 900, 2),
   'macbook-pro': desktop('MacBook Pro · 14-inch', 1512, 982, 2),
-  'desktop-hd': desktop('Desktop · 1920 × 1080', 1920, 1080),
+  'desktop-hd': desktop('Full HD desktop', 1920, 1080),
   'iphone-16': named('iPhone 16', 'Phone', 393, 659, 3),
   'iphone-16-pro': named('iPhone 16 Pro', 'Phone', 402, 681, 3),
   'iphone-13-mini': named('iPhone 13 Mini', 'Phone', 375, 629, 3),
