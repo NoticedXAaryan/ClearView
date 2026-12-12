@@ -33,7 +33,7 @@ export function mcpTools(config) {
       inputSchema: s({
         op: { type: 'string', enum: Object.keys(OPERATIONS) }, query: { type: 'string' }, target: { type: 'string', description: 'File path, symbol, package, route, table or an ID from an earlier answer' }, targets: { type: 'array', items: { type: 'string' } },
         kind: { type: 'string' }, scope: { type: 'string', description: 'App ID or package name' }, from: { type: 'string' }, to: { type: 'string' }, since: { type: 'string' }, changed: { type: 'boolean' }, dependency: { type: 'string' }, task: { type: 'string' },
-        journey: { type: 'string' }, step: { type: 'number' }, id: { type: 'string' }, path: { type: 'string' }, check: { type: 'boolean' }, depth: { type: 'number' }, limit: { type: 'number' }, cursor: { type: 'string' }, budget: { type: 'number' },
+        journey: { type: 'string' }, step: { type: 'number' }, id: { type: 'string' }, path: { type: 'string' }, check: { type: 'boolean' }, depth: { type: 'number' }, limit: { type: 'number' }, cursor: { type: 'string' }, budget: { type: 'number' }, fresh: { type: 'string', enum: ['saved', 'current'] }, snapshot: { type: 'string' },
       }, ['op']),
       run: async ({ op, ...args }) => {
         if (!project.snapshot() && !['investigate', 'working'].includes(op)) await project.scan();

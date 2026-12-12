@@ -1,5 +1,6 @@
 // Per-page measurements taken right after a screenshot: speed, accessibility (axe-core), security headers,
 // page basics (title, heading, language) and the internal links used for the UI map and broken-link checks.
+import { safeText, safeUrl } from '../capture/privacy.mjs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -8,7 +9,7 @@ try { axePath = require.resolve('axe-core/axe.min.js'); } catch { /* optional */
 
 const SECURITY_HEADERS = ['content-security-policy', 'strict-transport-security', 'x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'x-powered-by', 'server', 'set-cookie'];
 
-export async function measurePage(page, response, config) {
+export async function measurePage(page, response, config, masks = []) {
   const out = { perf: null, a11y: null, headers: null, meta: null, links: [] };
   // Only retain image dimensions, type and document order. Asset URLs can carry credentials.
   out.assets = await page.evaluate(() => {
@@ -67,7 +68,7 @@ export async function measurePage(page, response, config) {
   }).catch(() => null);
 
   out.meta = await page.evaluate(() => ({
-    title: document.title,
+    title: document.title.slice(0, 200),
     lang: document.documentElement.lang || null,
     description: document.querySelector('meta[name=description]')?.content ?? null,
     viewport: !!document.querySelector('meta[name=viewport]'),
@@ -97,12 +98,16 @@ export async function measurePage(page, response, config) {
   }).catch(() => []);
 
   // Names of what a person can use or read as a heading, so a fix that hides something is noticed later.
-  out.visible = await page.evaluate(() => {
+  out.visible = await page.evaluate((covered) => {
+    const hidden = (el) => covered.some((sel) => { try { return !!el.closest(sel); } catch { return true; } });
     const shown = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) !== 0; };
     const name = (el) => (el.getAttribute('aria-label') || el.innerText || el.value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
-    const names = (selector, limit) => [...new Set([...document.querySelectorAll(selector)].filter(shown).map(name).filter(Boolean))].slice(0, limit);
+    const names = (selector, limit) => [...new Set([...document.querySelectorAll(selector)].filter((el) => shown(el) && !hidden(el)).map(name).filter(Boolean))].slice(0, limit);
     return { actions: names('button, a[href], [role=button], [role=tab], [role=menuitem], input[type=submit], summary', 80), columns: names('th, [role=columnheader]', 60), headings: names('h1, h2, h3', 40) };
-  }).catch(() => null);
+  }, masks).catch(() => null);
+  for (const key of Object.keys(out.visible ?? {})) out.visible[key] = out.visible[key].map((v) => safeText(v, 60));
+
+  out.links = [...new Set(out.links.map((l) => safeUrl(l, { base: 'http://x' })).filter(Boolean))];
 
   if (response) {
     const h = await response.allHeaders().catch(() => ({}));

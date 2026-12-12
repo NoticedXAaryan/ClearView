@@ -5,6 +5,7 @@ import { router } from './services/orders/src/routes.js';
 
 const at = process.argv.indexOf('--port');
 const PORT = Number(process.env.PORT ?? (at > 0 ? process.argv[at + 1] : 4571));
+const ADMIN_PORT = Number(process.env.ADMIN_PORT ?? PORT + 1);
 
 const serve = (app) => http.createServer((req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
@@ -19,4 +20,4 @@ const serve = (app) => http.createServer((req, res) => {
 });
 
 serve('store').listen(PORT, '127.0.0.1');
-serve('admin').listen(PORT + 1, '127.0.0.1', () => console.log(`Orders demo: http://localhost:${PORT} and http://localhost:${PORT + 1}`));
+serve('admin').listen(ADMIN_PORT, '127.0.0.1', () => console.log(`Orders demo: http://localhost:${PORT} and http://localhost:${ADMIN_PORT}`));

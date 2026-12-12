@@ -168,8 +168,10 @@ test('CLI service, HTTP and MCP give the same answer, and reads change nothing',
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}/`;
   const viaHttp = await (await fetch(base + 'api/project/impact?target=packages/ui/src/status-badge.js&budget=1500')).json();
-  assert.deepEqual(viaMcp, JSON.parse(JSON.stringify(direct)));
-  assert.deepEqual(viaHttp, viaMcp);
+  // Each question checks the files again, so only the time of that check differs.
+  const facts = ({ freshness, ...a }) => [freshness.state, JSON.parse(JSON.stringify(a))];
+  assert.deepEqual(facts(viaMcp), facts(direct));
+  assert.deepEqual(facts(viaHttp), facts(viaMcp));
   assert.deepEqual(direct.direct.map((d) => d.path), ['apps/admin/app/page.js', 'apps/store/app/orders/[id]/page.js']);
   assert.ok(!fs.existsSync(config.review.dir), 'questions do not create review files');
   for (const hidden of ['project/current.json', 'project%2Fcurrent.json', 'history.json', 'traces/x.json', 'test-reports.json', 'review-backup.json', '.env', '..%2fpackage.json']) assert.notEqual((await fetch(base + hidden)).status, 200, hidden);

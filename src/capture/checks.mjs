@@ -1,5 +1,7 @@
 // Issue detection for a captured page. Every issue is { kind, severity: 'error'|'warn', message }.
 
+import { safeText, safeUrl } from './privacy.mjs';
+
 /** Attach listeners that collect console errors, page errors and failing requests while a screen loads. */
 export function watchPage(page, config, origin) {
   const events = { console: [], pageErrors: [], requests: [], timing: new Map() };
@@ -17,7 +19,7 @@ export function watchPage(page, config, origin) {
   const ignoredRequest = (url) => config.checks.ignoreRequests.some((p) => (p instanceof RegExp ? p.test(url) : url.includes(p)));
   const ownPath = (url) => {
     const target = new URL(url);
-    return target.origin === origin ? target.pathname : null;
+    return target.origin === origin ? safeUrl(url).replace(target.origin, '').replace(/[?#].*$/, '') : null;
   };
   const onConsole = (msg) => { if (msg.type() === 'error' && !ignoredConsole(msg.text())) record('console', msg.text().slice(0, 300)); };
   const onPageError = (err) => { const t = String(err?.message ?? err).slice(0, 300); if (!ignoredConsole(t)) record('pageErrors', t); };
@@ -115,9 +117,12 @@ export function issuesFor({ status, requestedUrl, finalUrl, inspection, events, 
   return issues;
 }
 
+/** Messages can repeat what the page said. Remove addresses, tokens and long numbers before they are saved. */
+export const cleanIssues = (issues) => issues.map((i) => ({ ...i, message: safeText(i.message, 300) }));
+
 const dedupe = (list) => [...new Set(list)].slice(0, 10);
 const stripHash = (u) => u.replace(/#.*$/, '').replace(/\/$/, '');
-const shortUrl = (u) => { try { const x = new URL(u); return x.pathname + x.search + x.hash; } catch { return u; } };
+const shortUrl = (u) => (safeUrl(u) ?? '').replace(/^https?:\/\/[^/]+/, '');
 
 export function tone(issues = []) {
   if (issues.some((i) => i.severity === 'error')) return 'bad';

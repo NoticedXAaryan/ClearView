@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +21,7 @@ import { startWebServers } from '../src/util/webserver.mjs';
 const skip = process.env.CLEARVIEW_E2E !== '1';
 const axe = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const temp = (t) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cv-ui-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); return dir; };
+const freePorts = async (n) => { const servers = await Promise.all(Array.from({ length: n }, () => new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => r(s)); }))); const ports = servers.map((s) => String(s.address().port)); await Promise.all(servers.map((s) => new Promise((r) => s.close(r)))); return ports; };
 async function open(t, config, options = {}) {
   const { server, url } = await serve(config, { port: 0 });
   const browser = await launch(config);
@@ -76,8 +78,9 @@ test('first run: scan a folder with no config, find the consumers, and cancel wi
 });
 
 test('live order journey: failure to handler, honest gaps, guides, saved copy, sizes and themes', { skip, timeout: 240000 }, async (t) => {
-  process.env.ORDERS_PORT = '4671';
-  t.after(() => { delete process.env.ORDERS_PORT; });
+  const before = { ORDERS_PORT: process.env.ORDERS_PORT, ORDERS_ADMIN_PORT: process.env.ORDERS_ADMIN_PORT };
+  t.after(() => { for (const [k, v] of Object.entries(before)) if (v == null) delete process.env[k]; else process.env[k] = v; });
+  [process.env.ORDERS_PORT, process.env.ORDERS_ADMIN_PORT] = await freePorts(2);
   const config = await loadConfig('examples/orders/clearview.config.mjs');
   config.outDir = temp(t);
   config.review.dir = temp(t);

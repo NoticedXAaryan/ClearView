@@ -20,12 +20,15 @@ const EMPTY = { screens: [], flows: [], apps: [] };
 const stamp = (file) => { try { const s = fs.statSync(file); return `${s.mtimeMs}:${s.size}`; } catch { return '-'; } };
 const noIndex = () => ({ schemaVersion: QUERY_VERSION, error: { code: 'no-index', message: 'This project has not been scanned yet.' }, next: { action: 'scan', command: 'clearview scan' } });
 
+/** Questions about source, which can be asked of the saved index, an older snapshot or the files as they are now. */
+const CODE_QUESTIONS = new Set(['summary', 'find', 'explain', 'path', 'impact', 'why']);
+
 export const OPERATIONS = {
   summary: 'What is in this project: apps, services, libraries, conflicts and gaps. (budget)',
   find: 'Search screens, routes, endpoints, files, symbols, packages, tables and tasks by name. (query, kind, scope, limit, cursor)',
   explain: 'One item: location, what it uses, what uses it, tests and unknowns. (target)',
   path: 'Shortest supported connection between two items. (from, to)',
-  impact: 'Direct and possible users of files, symbols or packages, with the quickest relevant tests. (target or targets, or changed: true)',
+  impact: 'Direct and possible users of files, symbols or packages, with the quickest relevant tests. (target or targets, or changed: true). Reads changed files first; fresh: "saved" answers at once.',
   changes: 'Files and contracts that changed since a snapshot. (since)',
   why: 'Why a dependency is installed, and which versions. (dependency, scope)',
   context: 'Source, tests and overlap for one task. (task, budget)',
@@ -62,9 +65,9 @@ export function openProject(config, { root, tasks = () => [] } = {}) {
   const operations = {
     summary: (q, a) => q.summary(a),
     find(q, a) {
-      const result = q.find(a);
-      if (!result.error && !a.cursor && !a.kind) { const guides = searchDocs(ctx.root, q.index, a.query, options, 4); if (guides.length) return fit({ ...result, budget: undefined, guides }, a.budget, ['guides', 'results']); }
-      return result;
+      // Guides are part of the first page, inside the same size limit.
+      const guides = !a.cursor && !a.kind && typeof a.query === 'string' ? searchDocs(ctx.root, q.index, a.query, options, 4) : [];
+      return q.find({ ...a, guides });
     },
     explain: (q, a) => q.explain(a),
     path: (q, a) => q.path(a),
@@ -72,10 +75,10 @@ export function openProject(config, { root, tasks = () => [] } = {}) {
       if (!a.changed && !a.since) return q.impact(a);
       const git = changedPaths(ctx.root, { since: a.since });
       if (!git.available) return { schemaVersion: QUERY_VERSION, snapshot: q.index.snapshot, error: { code: 'no-git', message: git.reason } };
-      const files = git.changes;
-      if (!files.length) return wrap(q, { answer: 'No local changes were found.', changes: [], unknown: [], next: null }, a.budget);
+      const files = [...git.changes].sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
+      if (!files.length) return wrap(q, { answer: 'No local changes were found.', changes: [], totals: { changes: 0, examined: 0 }, unknown: [], next: null }, a.budget);
       const renamed = Object.fromEntries(files.filter((c) => c.state === 'renamed').map((c) => [c.path, c.from]));
-      return { ...q.impact({ ...a, targets: files.map((c) => c.path), renamed }), changes: files.slice(0, 100), revision: git.revision };
+      return q.impact({ ...a, targets: files.map((c) => c.path), renamed, changes: files, revision: git.revision });
     },
     changes: (q, a) => q.changes(stored(a.since), a),
     why: (q, a) => q.why(a),
@@ -97,6 +100,12 @@ export function openProject(config, { root, tasks = () => [] } = {}) {
     },
     tests: (q, a) => wrap(q, testStatus(q.index, readReports(ctx.outDir), q.testCommand), a.budget, ['tests']),
   };
+  /** Bring the index up to date, or report false when that takes longer than the caller can wait. The scan continues. */
+  async function refresh(wait) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), wait); });
+    try { return await Promise.race([scanProject(ctx).then(() => true, () => false), late]); } finally { clearTimeout(timer); }
+  }
   const withoutIndex = {
     investigate(a) {
       const groups = investigations(manifest(), readHistory(ctx.outDir));
@@ -118,8 +127,31 @@ export function openProject(config, { root, tasks = () => [] } = {}) {
     async run(op, args = {}) {
       if (Object.hasOwn(withoutIndex, op)) return withoutIndex[op](args);
       if (!Object.hasOwn(operations, op)) return { schemaVersion: QUERY_VERSION, error: { code: 'unknown-operation', message: 'Choose one of the listed operations.', choices: Object.keys(OPERATIONS) } };
+      if (!queries()) return noIndex();
+      if (args.snapshot && CODE_QUESTIONS.has(op)) {
+        const index = stored(args.snapshot);
+        return index ? operations[op](createQueries(index, { historical: index.snapshot !== readSnapshot(ctx)?.snapshot }), args) : { schemaVersion: QUERY_VERSION, error: { code: 'unknown-snapshot', message: 'That snapshot is no longer stored.', current: readSnapshot(ctx)?.snapshot } };
+      }
+      if (!CODE_QUESTIONS.has(op)) return operations[op](queries(), args);
+      // Impact is about the files as they are now. Other lookups answer from the saved index at once.
+      const wanted = args.fresh ?? (op === 'impact' ? 'current' : 'saved');
+      let state = 'saved';
+      // Following a cursor continues the same answer, so it must not move to a new index underneath.
+      if (wanted === 'current' && !args.cursor) state = await refresh(Number(args.wait) || 4000) ? 'current' : 'provisional';
       const q = queries();
-      return q ? operations[op](q, args) : noIndex();
+      const marked = { ...args, budget: args.budget ? Math.max(1, args.budget - 45) : args.budget };
+      let answer = await operations[op](q, marked);
+      const empty = (a) => op === 'find' ? a.total === 0 : op === 'impact' ? a.totals?.direct === 0 : a.error?.code === 'not-found';
+      if (empty(answer) && state === 'saved' && args.fresh !== 'saved' && !args.cursor && await refresh(Number(args.wait) || 1500)) { state = 'current'; answer = await operations[op](queries(), marked); }
+      if (answer.freshness) return answer;
+      answer.freshness = { state, scannedAt: readSnapshot(ctx)?.scannedAt };
+      delete answer.scannedAt;
+      if (state !== 'current' && (empty(answer) || state === 'provisional')) {
+        answer.unknown = [...(answer.unknown ?? []), state === 'provisional' ? 'The project is being read again. Files changed since the saved index may be missing.' : 'This is the saved index. Files added since then are not included.'];
+        answer.refresh = { fresh: 'current', command: 'clearview scan' };
+      }
+      if (answer.budget && args.budget) { answer.budget.limit = args.budget; answer.budget.estimatedTokens = Math.ceil(Buffer.byteLength(JSON.stringify(answer)) / 4); }
+      return answer;
     },
     compareRuns(a, b) {
       const runs = readHistory(ctx.outDir).runs;

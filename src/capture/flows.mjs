@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { launch, newContext, contextOptions, authProfile } from './browser.mjs';
-import { inspectPage, issuesFor, watchPage } from './checks.mjs';
+import { launch, newContext, contextOptions, authProfile, videoSupport } from './browser.mjs';
+import { maskSelectors, recordingPolicy, safeText, safeUrl } from './privacy.mjs';
+import { cleanIssues, inspectPage, issuesFor, watchPage } from './checks.mjs';
 import { loadManifest, saveManifest } from './capture.mjs';
 import { resolveSecret } from '../config.mjs';
 import { slug, sleep, log } from '../util/common.mjs';
@@ -29,14 +30,14 @@ export async function clickText(page, patterns) {
   }, sources);
 }
 
-export async function runFlows(config, { only, scenario = null } = {}) {
+export async function runFlows(config, { only, scenario = null, browser: given = null } = {}) {
   const flows = config.flows.filter((f) => !only || slug(f.name) === slug(only) || f.name === only);
   if (!flows.length) { log('No flows matched.'); return { count: 0 }; }
   const manifest = loadManifest(config);
   manifest.flows ??= [];
   let failed = 0;
   const recorded = [];
-  const browser = await launch(config);
+  const browser = given ?? await launch(config);
   try {
     for (const flow of flows) {
       log(`\n▶ flow: ${flow.name}`);
@@ -73,7 +74,17 @@ async function runFlow(browser, config, flow, scenario) {
   const dir = path.join(config.outDir, mediaDir);
   fs.mkdirSync(dir, { recursive: true });
   const videoDir = path.join(dir, '.video-tmp');
-  const record = flow.video !== false;
+  const masks = maskSelectors(config, app, flow);
+  const policy = recordingPolicy(flow, masks, config);
+  if (policy.record) {
+    const support = await videoSupport(browser, videoDir);
+    if (!support.ok) {
+      if (policy.required) throw new Error(`"${flow.name}" requires video. ${support.reason}`);
+      Object.assign(policy, { record: false, reason: `No video. ${support.reason}` });
+      log(`  ${policy.reason}. Saving step images only.`.replace('..', '.'));
+    }
+  }
+  const record = policy.record;
   const extra = record ? { recordVideo: { dir: videoDir, size: config.devices[device].viewport } } : {};
   const { context, auth, unmatched } = await newContext(browser, config, device, flow.auth ?? null, extra, app);
   const page = await context.newPage();
@@ -105,12 +116,12 @@ async function runFlow(browser, config, flow, scenario) {
     if (app?.nativeDevice && stepDevice !== app.nativeDevice) throw new Error('Step device differs from the native display.');
     if (opts.settleMs !== 0) await sleep(opts.settleMs ?? 600);
     const n = String(steps.length + 1).padStart(2, '0');
-    const label = name ?? (await inspectPage(target, config)).heading ?? `step ${n}`;
+    const label = name ?? (safeText((await inspectPage(target, config)).heading, 80) || `step ${n}`);
     const file = `${mediaDir}/${n}-${slug(label)}.png`;
-    const captured = await target.screenshot({ path: path.join(config.outDir, file), fullPage: !app?.nativeDevice && (opts.fullPage ?? false), animations: 'allow' }).then(() => true, () => false);
+    const captured = await target.screenshot({ path: path.join(config.outDir, file), fullPage: !app?.nativeDevice && (opts.fullPage ?? false), animations: 'allow', mask: maskSelectors(config, app, flow, opts).map((sel) => target.locator(sel)) }).then(() => true, () => false);
     const inspection = await inspectPage(target, config);
     const observed = watchers.get(target);
-    const issues = issuesFor({ status: observed?.watcher.status, requestedUrl: target.url(), finalUrl: target.url(), inspection, events: observed?.watcher.events });
+    const issues = cleanIssues(issuesFor({ status: observed?.watcher.status, requestedUrl: target.url(), finalUrl: target.url(), inspection, events: observed?.watcher.events }));
     if (observed) {
       for (const issue of issues) if (issue.firstMs != null) { issue.firstMs += observed.offset; issue.lastMs += observed.offset; }
       const events = observed.watcher.events;
@@ -122,7 +133,7 @@ async function runFlow(browser, config, flow, scenario) {
     if (trace) boundaries.push(trace.checkpoint());
     const checks = await stepChecks(target, opts.expect ?? [], recent, operations, elapsedMs);
     const resources = await stepResources(target);
-    steps.push({ n: steps.length + 1, name: label, file: captured ? file : null, url: target.url(), device: stepDevice, heading: inspection.heading, issues, checks, resources, elapsedMs, t: target === page ? elapsedMs / 1000 : null });
+    steps.push({ n: steps.length + 1, name: label, file: captured ? file : null, url: safeUrl(target.url()), device: stepDevice, heading: safeText(inspection.heading, 80), issues, checks, resources, elapsedMs, t: target === page ? elapsedMs / 1000 : null });
     log(`  ${n} ${label}${issues.some((i) => i.severity !== 'info') ? ' ⚠ ' + issues.map((i) => i.kind).join(',') : ''}`);
     return steps[steps.length - 1];
   };
@@ -179,6 +190,7 @@ async function runFlow(browser, config, flow, scenario) {
     ...(scenario ? { scenario, scenarioLabel: app.scenarios[scenario].label ?? scenario, scenarioVersion: scenarioVersion(base, scenario), baseId: slug(flow.name) } : {}),
     ...(unmatched?.size ? { unmatched: [...unmatched].sort() } : {}),
     id, name: flow.name + (scenario ? ` · ${app.scenarios[scenario].label ?? scenario}` : ''), app: app?.name ?? null, appId: app?.id ?? null, device, description: flow.description ?? null,
+    ...(policy.reason ? { videoNote: policy.reason } : {}),
     auth: authProfile(config, flow.auth)?.name ?? null, steps, video: videoFile, error,
     durationSec: Math.round((Date.now() - started) / 100) / 10, capturedAt: new Date().toISOString(),
     viewport: contextOptions(config, device).viewport,

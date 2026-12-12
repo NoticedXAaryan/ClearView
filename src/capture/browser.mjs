@@ -107,3 +107,22 @@ export async function newContext(browser, config, deviceName, authRef, extra = {
   }
   return { context, auth, profile, unmatched };
 }
+
+const videoChecks = new WeakMap();
+/** Can this browser record? Checked once, before any journey acts, so a missing encoder never interrupts a run. */
+export function videoSupport(browser, dir) {
+  if (!videoChecks.has(browser)) videoChecks.set(browser, (async () => {
+    let context;
+    try {
+      context = await browser.newContext({ viewport: { width: 64, height: 64 }, recordVideo: { dir, size: { width: 64, height: 64 } } });
+      const page = await context.newPage();
+      await page.close();
+      await context.close();
+      return { ok: true };
+    } catch (error) {
+      await context?.close().catch(() => {});
+      return { ok: false, reason: /ffmpeg|Executable doesn't exist/i.test(error.message) ? 'The video encoder is not installed. Run: npx playwright install ffmpeg' : 'This browser could not start a recording.' };
+    }
+  })());
+  return videoChecks.get(browser);
+}

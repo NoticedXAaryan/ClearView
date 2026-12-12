@@ -148,7 +148,7 @@ function* enumerate(root, { signal, maxFiles = 200000, exclude = [], own = [] } 
         if (isSensitive(entry.name)) { files.push({ path: rel, size: null, mtime: null, category: 'config', language: null, outcome: 'skipped', reason: 'sensitive' }); continue; }
         try {
           const stat = fs.statSync(path.join(base, rel));
-          files.push({ path: rel, size: stat.size, mtime: stat.mtimeMs, ...classify(rel), outcome: 'pending' });
+          files.push({ path: rel, size: stat.size, mtime: stat.mtimeMs, ctime: stat.ctimeMs, ...classify(rel), outcome: 'pending' });
         } catch { files.push({ path: rel, size: null, mtime: null, ...classify(rel), outcome: 'failed', reason: 'unreadable' }); }
       }
     }

@@ -64,7 +64,7 @@ export type AuthProfile =
 export interface FlowContext {
   page: any;
   context: any;
-  step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean; expect?: StepExpectation[] }) => Promise<any>;
+  step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean; expect?: StepExpectation[]; mask?: string[] }) => Promise<any>;
   click: (patterns: RegExp | string | (RegExp | string)[], label?: string) => Promise<string | null>;
   clickText: (page: any, patterns: RegExp | string | (RegExp | string)[]) => Promise<string | null>;
   openPage: (opts?: { device?: string; auth?: string | null }) => Promise<any>;
@@ -89,7 +89,11 @@ export interface Flow {
   auth?: string | null;
   startPath?: string;
   startUrl?: string;
-  video?: boolean;
+  /** true records when possible, 'required' fails before the first action if it cannot, false never records. */
+  video?: boolean | 'required';
+  /** Regions to cover in every step image. Turns video off unless allowUnmaskedVideo is set. */
+  mask?: string[];
+  allowUnmaskedVideo?: boolean;
   trace?: false | { routes?: string[]; phases?: string[]; /** Response header whose digest links a request to an imported trace. */ correlation?: string };
   description?: string;
   run: (ctx: FlowContext) => Promise<void>;
@@ -118,7 +122,7 @@ export interface Config {
   apps: App[];
   auth?: Record<string, AuthProfile>;
   flows?: Flow[];
-  capture?: { settleMs?: number; timeoutMs?: number; fullPage?: boolean; mask?: string[]; colorScheme?: 'light' | 'dark'; locale?: string; timezoneId?: string; reducedMotion?: 'reduce' | 'no-preference' };
+  capture?: { settleMs?: number; timeoutMs?: number; fullPage?: boolean; mask?: string[]; allowUnmaskedVideo?: boolean; colorScheme?: 'light' | 'dark'; locale?: string; timezoneId?: string; reducedMotion?: 'reduce' | 'no-preference' };
   checks?: { a11y?: boolean; slowMs?: number; heavyKb?: number; overflow?: boolean; errorText?: string[]; errorTextScope?: 'body' | 'error-surface'; ignoreConsole?: (string | RegExp)[]; ignoreRequests?: (string | RegExp)[] };
   review?: { dir?: string; author?: string };
   agents?: { briefGuidance?: string; roles?: Partial<Record<'fix' | 'design' | 'asset' | 'motion' | 'copy' | 'idea', string>>; integrateAssetsWith?: string | null; agents?: Record<string, { label: string; strengths?: string }> };

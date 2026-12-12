@@ -102,7 +102,7 @@ function opts(argv) {
       link: { type: 'string', multiple: true }, output: { type: 'string', multiple: true }, agent: { type: 'string' }, state: { type: 'string' }, to: { type: 'string' },
       help: { type: 'boolean', short: 'h' }, out: { type: 'string' }, agents: { type: 'boolean' }, force: { type: 'boolean' }, 'no-serve': { type: 'boolean' },
       'no-deps': { type: 'boolean' }, concurrency: { type: 'string' }, seconds: { type: 'string' }, 'allow-remote': { type: 'boolean' }, final: { type: 'boolean' },
-      root: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
+      root: { type: 'string' }, saved: { type: 'boolean' }, refresh: { type: 'boolean' }, snapshot: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
       scope: { type: 'string' }, since: { type: 'string' }, changed: { type: 'boolean' }, task: { type: 'string' }, step: { type: 'string' }, check: { type: 'boolean' }, patch: { type: 'boolean' }, url: { type: 'string' }, remove: { type: 'boolean' },
       target: { type: 'string' }, after: { type: 'string' }, contract: { type: 'string' }, acceptance: { type: 'string' }, claim: { type: 'string' }, request: { type: 'string' }, minutes: { type: 'string' }, scenario: { type: 'string' }, markdown: { type: 'boolean' }, stdin: { type: 'boolean' },
     },

@@ -33,7 +33,9 @@ const HELP = `clearview project <question>
   import-trace <file>          local trace spans for background work
   report                       a summary of your changes to copy  (--markdown or --json)
 
-Options: --root <dir> · --budget <tokens> · --json
+impact reads changed files first. --saved answers at once from the last scan; --snapshot <id> asks an older one.
+
+Options: --root <dir> · --budget <tokens> · --json · --refresh
 `;
 
 const words = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -72,7 +74,7 @@ export async function projectCommand(config, op, rest, o) {
   if (needs && !project.snapshot()) { if (!o.json) console.error('Scanning this project for the first time…'); await project.scan(); }
   const name = rest.join(' ');
   const budget = o.budget ? Number(o.budget) : op === 'summary' ? 600 : op === 'context' ? 1800 : undefined;
-  const common = { budget, scope: o.scope ?? o.app, limit: o.limit, cursor: o.cursor };
+  const common = { budget, scope: o.scope ?? o.app, limit: o.limit, cursor: o.cursor, snapshot: o.snapshot, fresh: o.saved ? 'saved' : o.refresh ? 'current' : undefined };
   switch (op) {
     case 'correct': {
       const saved = project.correct(name, { kind: o.kind, url: o.url, note: o.note, remove: o.remove });
@@ -109,7 +111,8 @@ export async function projectCommand(config, op, rest, o) {
   else if (op === 'docs') Object.assign(args, { path: name || undefined, patch: o.patch });
   else if (!Object.hasOwn(OPERATIONS, op)) { console.error(`Unknown question "${op}".\n\n${HELP}`); return 2; }
   const value = await project.run(op, args);
-  if (o.json) { console.log(JSON.stringify(value, null, 2)); return value.error ? 1 : 0; }
+  // With a budget the output is compact, so its size is the size that was promised.
+  if (o.json) { console.log(args.budget ? JSON.stringify(value) : JSON.stringify(value, null, 2)); return value.error ? 1 : 0; }
   if (op === 'docs' && value.patch) { console.log(value.patch); return 0; }
   print(value);
   return value.error ? 1 : 0;
@@ -144,6 +147,7 @@ export function print(value) {
   }
   if (v.unknown?.length) { console.log('\nNot known'); for (const u of v.unknown) console.log('  ' + u); }
   if (v.truncated) console.log(`\nMore results were left out.${v.nextCursor ? ` Continue with --cursor ${v.nextCursor}` : ''}`);
+  if (v.freshness && v.freshness.state !== 'current') console.log(`\nFrom the ${v.freshness.state === 'historical' ? 'stored snapshot ' + v.snapshot : `index saved ${v.freshness.scannedAt?.slice(0, 16).replace('T', ' ')}`}.${v.refresh ? ' Run clearview scan to update it.' : ''}`);
   if (v.next?.command) console.log(`\nNext: ${v.next.command}${v.next.writes ? '  (writes files)' : ''}`);
   else if (v.next?.target && v.next.action !== 'run') console.log(`\nNext: clearview project ${v.next.action} "${v.next.target}"`);
 }

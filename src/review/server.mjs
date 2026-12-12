@@ -73,7 +73,7 @@ export function createServer(config, { meta: metaFn } = {}) {
   }
   const scanState = () => (scan ? { running: scan.running, stage: scan.stage, files: scan.files, error: scan.error, stats: scan.stats ?? null } : null);
   const LIST_ARGS = new Set(['targets', 'kind']);
-  const NAMES = new Set(['query', 'kind', 'scope', 'limit', 'cursor', 'budget', 'target', 'targets', 'depth', 'from', 'to', 'since', 'dependency', 'task', 'journey', 'step', 'id', 'path', 'changed', 'check', 'patch']);
+  const NAMES = new Set(['query', 'kind', 'scope', 'limit', 'cursor', 'budget', 'target', 'targets', 'depth', 'from', 'to', 'since', 'dependency', 'task', 'journey', 'step', 'id', 'path', 'changed', 'check', 'patch', 'fresh', 'wait', 'snapshot']);
   function queryArgs(params) {
     const args = {};
     for (const key of new Set(params.keys())) {

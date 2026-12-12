@@ -4,7 +4,7 @@
 import { patternToRegExp } from '../discover/index.mjs';
 import { hashText } from './inventory.mjs';
 import { normalizeRoute, pathFit } from './graph.mjs';
-import { traceFor } from './traces.mjs';
+import { provenEndpoint, traceFor } from './traces.mjs';
 
 const edge = (from, to, kind, basis, extra = {}) => ({ id: 'e_' + hashText(`${from}|${to}|${kind}`).slice(0, 12), from, to, kind, basis, path: null, line: null, ...extra });
 const observed = (mode) => (mode === 'fixture' ? 'fixture-observed' : 'live-observed');
@@ -32,8 +32,6 @@ export function matchObserved(index, { method, route }, packageId) {
 /** Plain explanation and next check for one step, from its own evidence only. */
 export function explainStep(flow, step) {
   const failed = (step.checks ?? []).find((c) => c.outcome === 'failed') ?? (step.checks ?? []).find((c) => c.outcome === 'unavailable') ?? null;
-  const requests = step.trace?.requests ?? [];
-  const pending = requests.find((r) => r.outcome === 'pending');
   if (!failed && !(step.checks ?? []).length) return { outcome: 'unchecked', text: 'This step was recorded without an expected result.', next: 'Add an expectation to check it automatically.' };
   if (!failed) return flow.mode === 'fixture'
     ? { outcome: 'passed', text: 'The page handled sample data. The live service still needs checking.', next: 'Run this journey against the live app to check the service.' }
@@ -43,7 +41,7 @@ export function explainStep(flow, step) {
     const c = failed.contract[0];
     return { outcome: 'failed', text: c.observed === 'missing' ? `The response did not include "${c.field}" this time. The contract says it should be ${c.expected}.` : `"${c.field}" arrived as ${c.observed}. The contract says ${c.expected}.`, next: c.observed === 'missing' ? 'Check another response before treating this as a removed field.' : 'Compare the handler with the declared contract, then check the code that reads this field.' };
   }
-  if (failed.kind === 'request' && seen.some((r) => r.outcome === 'pending') || (failed.kind === 'request' && !seen.length && pending)) return { outcome: failed.outcome, text: 'The recording ended before a response arrived.', next: 'Check the time limit, then record again with a longer wait.' };
+  if (failed.kind === 'request' && seen.some((r) => r.outcome === 'pending')) return { outcome: failed.outcome, text: 'The recording ended before a response arrived.', next: 'Check the time limit, then record again with a longer wait.' };
   if (failed.kind === 'request' && !seen.length && failed.outcome === 'failed') return { outcome: 'failed', text: 'We didn’t see the expected request during this step.', next: 'Check the action, the app address and when the step was recorded.' };
   const wrong = seen.find((r) => r.status != null && !(failed.expected?.statuses ?? []).includes(String(r.status)));
   if (wrong) return { outcome: 'failed', text: `The ${flow.mode === 'fixture' ? 'sample response was' : 'service responded with'} ${wrong.status}. This check expected ${(failed.expected?.statuses ?? ['another status']).join(' or ')}.`, next: 'Open the matching request and its service evidence.' };
@@ -82,11 +80,11 @@ export function runtimeOverlay(index, manifest, traces = []) {
         if (r.type === 'document') continue;
         const hit = matchObserved(index, r, pkg?.id);
         const trace = flow.mode === 'fixture' ? null : traceFor(traces, r);
-        for (const c of hit.candidates) {
+        const proven = provenEndpoint(index, trace, hit.candidates, { normalize: normalizeRoute });
+        for (const c of proven ? [proven] : hit.candidates) {
           const ep = index.endpoints.find((e) => e.id === c);
-          // Only a correlated trace shows that the service ran. Otherwise the route merely matches.
-          const ran = hit.match === 'single' && trace;
-          edges.push(edge(id, c, ran ? 'reached' : 'mayReach', ran ? 'trace-observed' : 'inferred', { path: ep.path, line: ep.line, status: r.status ?? r.outcome, match: hit.match }));
+          const ran = c === proven;
+          edges.push(edge(id, c, ran ? 'reached' : 'mayReach', ran ? 'trace-observed' : 'inferred', { path: ep.path, line: ep.line, status: r.status ?? r.outcome, match: proven ? 'single' : hit.match }));
         }
       }
     }
@@ -113,13 +111,15 @@ export function evidencePath(q, flow, step, traces = []) {
   const requests = (step.trace?.requests ?? []).filter((r) => r.type !== 'document').map((r, i) => {
     const hit = matchObserved(index, r, pkg?.id);
     const trace = flow.mode === 'fixture' ? null : traceFor(traces, r);
+    const proven = provenEndpoint(index, trace, hit.candidates, { normalize: normalizeRoute });
+    if (proven) Object.assign(hit, { match: 'single', candidates: [proven] });
     const item = { index: i, kind: 'request', name: `${r.method} ${r.route}`, status: r.status, outcome: r.outcome, durationMs: r.durationMs, known: true, basis: observed(flow.mode), match: hit.match, candidates: hit.candidates.map((c) => { const e = index.endpoints.find((x) => x.id === c); return { id: c, name: `${e.method} ${e.route}`, at: `${e.path}:${e.line}`, package: index.packages.find((p) => p.id === e.package)?.name ?? e.package, handler: e.handler, middleware: e.middleware }; }) };
     const chain = [];
     if (hit.match === 'single') {
       const [c] = item.candidates;
-      const verified = !!trace;
+      const verified = !!proven;
       // `seen` keeps "it ran" apart from "the source says so": ran, source, likely or unknown.
-      chain.push({ kind: 'endpoint', name: c.handler ?? c.name, at: c.at, id: c.id, known: verified, seen: verified ? 'ran' : 'likely', basis: verified ? 'trace-observed' : 'inferred', ...(verified ? {} : { reason: flow.mode === 'fixture' ? 'Sample data answered this request. The service did not run.' : 'The route matches, but this run has no service trace.' }) });
+      chain.push({ kind: 'endpoint', name: c.handler ?? c.name, at: c.at, id: c.id, known: verified, seen: verified ? 'ran' : 'likely', basis: verified ? 'trace-observed' : 'inferred', ...(verified ? {} : { reason: flow.mode === 'fixture' ? 'Sample data answered this request. The service did not run.' : trace ? 'A trace is linked, but no span shows this handler running.' : 'The route matches, but this run has no service trace.' }) });
       for (const s of q.chain(c.id, { depth: 5, limit: 12 })) if (s.via !== 'guardedBy' && s.name !== c.handler && (s.kind === 'table' || q.nodes.get(s.id)?.kind !== 'value')) chain.push({ kind: s.kind === 'table' ? 'data' : 'code', name: s.name, at: s.at, id: s.id, known: s.basis !== 'inferred', seen: s.basis === 'inferred' ? 'likely' : 'source', basis: s.basis, ...(s.basis === 'inferred' ? { reason: 'The query is in source. No run confirmed the access.' } : {}) });
     } else chain.push({ kind: 'endpoint', name: hit.match === 'ambiguous' ? 'Several possible handlers' : 'Handler unknown', known: false, seen: 'unknown', reason: { ambiguous: 'More than one service declares this route.', none: 'No endpoint in this project declares this route.', unlabelled: 'The route is not on this journey’s trace list.' }[hit.match] });
     return { ...item, chain, background: trace ? { elapsedMs: trace.elapsedMs, services: trace.services, spans: trace.spans, missingParents: trace.missingParents, unfinished: trace.unfinished } : null, backgroundGap: trace || flow.mode === 'fixture' ? null : r.correlation ? 'No imported trace has this request’s correlation ID.' : 'This response carried no correlation ID, so later work cannot be linked to it.' };

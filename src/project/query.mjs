@@ -22,13 +22,15 @@ const problem = (code, message, extra = {}) => ({ schemaVersion: QUERY_VERSION, 
 /**
  * Fit a response into a size budget. `trim` names the lists that may shrink, least important first.
  * Uncertainty and the next step are never dropped; if they alone do not fit, return a small error.
+ * The size is the compact JSON answer: what a tool reads, before any protocol envelope around it.
  */
 export function fit(response, budget, trim = []) {
   if (!budget) return response;
   const limit = Math.max(1, Number(budget) || 0);
   const value = structuredClone(response);
-  value.budget = { limit, estimatedTokens: 0, method: 'UTF-8 bytes / 4' };
-  const size = () => estimate(value) + 4;
+  // Five digits reserve room for the estimate itself.
+  value.budget = { limit, estimatedTokens: 99999, method: 'UTF-8 bytes / 4' };
+  const size = () => estimate(value);
   for (const name of trim) {
     const list = value[name];
     if (!Array.isArray(list)) continue;
@@ -45,7 +47,7 @@ export function fit(response, budget, trim = []) {
   return value;
 }
 
-export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks = [], previous = () => null, packageManager = null } = {}) {
+export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks = [], previous = () => null, packageManager = null, historical = false } = {}) {
   const files = new Map(index.files.map((f) => [f.path, f]));
   const packages = new Map(index.packages.map((p) => [p.id, p]));
   const targets = new Map(index.targets.map((t) => [t.id, t]));
@@ -85,25 +87,47 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
     return { label: app?.id ?? pkg?.name ?? pkg?.dir ?? scope, app: app?.id, package: pkg?.id, has: (n) => (app && n.app === app.id) || (pkg && n.package === pkg.id) || (n.path != null && (dir === '.' || n.path.startsWith(dir + '/'))) };
   }
   const badScope = (scope) => problem('unknown-scope', `No app or package called "${String(scope).slice(0, 60)}".`, { choices: unique([...index.apps.map((a) => a.id), ...index.packages.map((p) => p.name ?? p.dir)]).slice(0, 12) });
-  const base = (scope = 'all') => ({ schemaVersion: QUERY_VERSION, snapshot: index.snapshot, scope, scannedAt: index.scannedAt, ...(index.complete ? {} : { partial: index.stopped }) });
+  const base = (scope = 'all') => ({ schemaVersion: QUERY_VERSION, snapshot: index.snapshot, scope, scannedAt: index.scannedAt, ...(historical ? { freshness: { state: 'historical' } } : {}), ...(index.complete ? {} : { partial: index.stopped }) });
 
   // ---------- pages ----------
-  const cursorFor = (query, offset) => Buffer.from(JSON.stringify([hashText(JSON.stringify(query)), index.snapshot, offset])).toString('base64url');
+  // A cursor is tied to the question, the index and the recorded evidence it was made from.
+  const generation = hashText(JSON.stringify([overlay.nodes.map((n) => [n.id, n.capturedAt ?? null]), overlay.edges.map((e) => e.id), tasks.map((t) => [t.id, t.updatedAt])])).slice(0, 8);
+  const cursorFor = (query, offset) => Buffer.from(JSON.stringify([hashText(JSON.stringify(query)), index.snapshot, generation, offset])).toString('base64url');
   function offsetFrom(cursor, query) {
     if (!cursor) return 0;
     try {
-      const [q, snapshot, offset] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-      if (snapshot !== index.snapshot) return problem('stale-cursor', 'The project was rescanned. Start the query again without a cursor.');
-      if (q === hashText(JSON.stringify(query)) && Number.isInteger(offset) && offset >= 0) return offset;
-    } catch { /* fall through */ }
-    return problem('invalid-cursor', 'This cursor belongs to a different query. Start again without it.');
+      const [q, snapshot, made, offset] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+      if (q !== hashText(JSON.stringify(query)) || !Number.isInteger(offset) || offset < 0) return problem('invalid-cursor', 'This cursor belongs to a different query. Start again without it.');
+      if (snapshot !== index.snapshot || made !== generation) return problem('stale-cursor', 'The project or its recordings changed. Start the query again without a cursor.');
+      return offset;
+    } catch { return problem('invalid-cursor', 'This cursor could not be read. Start again without it.'); }
   }
-  function page(list, query, { cursor, limit }) {
+  /**
+   * Answer with one page of a stable list. The next page starts after the last row that was really sent,
+   * so trimming for size can make a page shorter but can never skip a row.
+   * `place(rows)` puts the rows into the answer; `lists` names where they go, most important first.
+   */
+  function paged(rows, query, { cursor, limit, budget, lists, trim = [], body, place }) {
     const offset = offsetFrom(cursor, query);
     if (offset.error) return offset;
-    const size = Math.min(100, Math.max(1, Number(limit) || 10));
-    const slice = list.slice(offset, offset + size);
-    return { slice, total: list.length, next: offset + size < list.length ? cursorFor(query, offset + size) : null, offset };
+    const size = Math.min(200, Math.max(1, Number(limit) || 10));
+    const slice = rows.slice(offset, offset + size);
+    const first = offset === 0;
+    const sent = (a) => lists.reduce((n, name) => n + (a[name]?.length ?? 0), 0);
+    // Reserve space for the longest cursor this list can need.
+    const reserve = rows.length ? cursorFor(query, rows.length) : null;
+    const value = fit({ ...body(first), ...place(slice), truncated: offset + slice.length < rows.length, nextCursor: reserve }, budget, [...trim, ...lists.toReversed()]);
+    if (value.error) return value;
+    const end = offset + sent(value);
+    if (slice.length && end === offset) {
+      const least = fit({ ...body(first), ...place(slice.slice(0, 1)), nextCursor: reserve }, 1, []);
+      return { ...least, next: { action: 'raise-budget', budget: least.error.minimum + 40 } };
+    }
+    if (value.omitted) { for (const name of lists) delete value.omitted[name]; if (!Object.keys(value.omitted).length) delete value.omitted; }
+    value.nextCursor = end < rows.length ? cursorFor(query, end) : null;
+    value.truncated = end < rows.length || !!value.omitted;
+    if (value.budget) value.budget.estimatedTokens = estimate(value);
+    return value;
   }
 
   // ---------- find ----------
@@ -131,23 +155,24 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
     return hits.sort((a, b) => b.score - a.score || (a.n.id < b.n.id ? -1 : 1));
   }
   const brief = (n) => ({ id: n.id, kind: n.type === 'file' ? n.category : n.type, name: n.name, at: at(n.path, n.line), ...(n.package && packages.get(n.package)?.name ? { package: packages.get(n.package).name } : {}), ...(n.mode ? { mode: n.mode } : {}), ...(n.state ? { state: n.state } : {}) });
-  function find({ query, kind, scope: wanted, limit = 10, cursor, budget } = {}) {
+  function find({ query, kind, scope: wanted, limit = 10, cursor, budget, guides = [] } = {}) {
     if (typeof query !== 'string' || !query.trim()) return problem('missing-query', 'Add a name, route, path or word to find.');
     if (query.length > 300) return problem('query-too-long', 'Use at most 300 characters.');
     const scope = scopeOf(wanted);
     if (!scope) return badScope(wanted);
     const hits = match(query, { kind, scope });
-    const p = page(hits, ['find', query, kind ?? null, scope.label], { cursor, limit });
-    if (p.error) return p;
     const elsewhere = !hits.length && scope.label !== 'all' ? match(query, { kind, scope: { has: () => true } }).length : 0;
-    return fit({
-      ...base(scope.label),
-      answer: hits.length ? `${hits.length} match${hits.length === 1 ? '' : 'es'} for "${query}".` : elsewhere ? `Nothing in ${scope.label}. ${elsewhere} in other apps.` : `Nothing matches "${query}".`,
-      results: p.slice.map(({ n, why }) => ({ ...brief(n), matched: why })),
-      total: p.total, ...(elsewhere ? { elsewhere } : {}), truncated: !!p.next, nextCursor: p.next,
-      unknown: hits.length ? [] : unknownFor(),
-      next: hits.length ? { action: 'explain', target: hits[0].n.id } : elsewhere ? { action: 'find', query, scope: 'all' } : { action: 'scan' },
-    }, budget, ['results']);
+    return paged(hits, ['find', query, [kind ?? []].flat().sort(), scope.label], {
+      cursor, limit, budget, lists: ['results'], trim: ['guides'],
+      body: (first) => ({
+        ...base(scope.label),
+        answer: hits.length ? `${hits.length} match${hits.length === 1 ? '' : 'es'} for "${query}".` : elsewhere ? `Nothing in ${scope.label}. ${elsewhere} in other apps.` : `Nothing matches "${query}".`,
+        total: hits.length, ...(elsewhere ? { elsewhere } : {}), ...(first && guides.length ? { guides } : {}),
+        unknown: hits.length ? [] : unknownFor(),
+        next: hits.length ? { action: 'explain', target: hits[0].n.id } : elsewhere ? { action: 'find', query, scope: 'all' } : { action: 'scan' },
+      }),
+      place: (rows) => ({ results: rows.map(({ n, why }) => ({ ...brief(n), matched: why })) }),
+    });
   }
   function unknownFor() {
     const list = [];
@@ -384,11 +409,14 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
     if (!safe) return null;
     return manager === 'pnpm' ? `pnpm --filter ${p.name} test` : manager === 'yarn' ? `yarn workspace ${p.name} test` : manager === 'npm' ? `npm test --workspace ${p.name}` : null;
   };
-  function impact({ targets: wanted, target, depth = 3, limit = 20, cursor, budget, renamed = {} } = {}) {
-    const asked = unique([wanted ?? target ?? []].flat().map(String)).filter(Boolean).slice(0, 500);
+  /** More inputs than this are examined in part, and the answer says so. */
+  const MAX_TARGETS = 5000;
+  function impact({ targets: wanted, target, depth = 3, limit = 50, cursor, budget, renamed = {}, changes = null, revision } = {}) {
+    const all = unique([wanted ?? target ?? []].flat().map(String)).filter(Boolean);
+    const asked = all.slice(0, MAX_TARGETS);
     if (!asked.length) return problem('missing-target', 'Choose a file, symbol or package to check.');
     const reach = Math.min(8, Math.max(1, Number(depth) || 3));
-    const seeds = [], removed = [], unknown = [], broad = [];
+    const seeds = [], removed = [], unknown = [], broad = [], missingPaths = [];
     for (const text of asked) {
       const clean = text.replaceAll('\\', '/').replace(/^\.\//, '');
       const found = files.has(clean) ? { node: nodes.get(`file:${clean}`) } : /^[\w@.[\]()$-]+(\/[\w@.[\]()$ -]+)+\.\w+$/.test(clean) ? {} : locate(text);
@@ -396,8 +424,9 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
       const old = previous(clean);
       if (old) { removed.push({ path: clean, ...old }); continue; }
       if (asked.length === 1) { const again = locate(text); if (again.node) { seeds.push(again.node); continue; } return unclear(text, again); }
-      unknown.push(`${clean} is not in the index. Scan again if it is new.`);
+      missingPaths.push(clean);
     }
+    if (missingPaths.length) unknown.push(missingPaths.length === 1 ? `${missingPaths[0]} is not in the index.` : `${missingPaths.length} files are not in the index, for example ${missingPaths[0]}. They may be ignored or in a format that is not listed.`);
     const affected = new Map(); // path → { depth, edge, from, sure }
     const queue = [];
     const visit = (p, entry) => { if (affected.has(p) || seeds.some((s) => s.type === 'file' && s.path === p)) return; affected.set(p, entry); queue.push(p); };
@@ -452,22 +481,31 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
     const dynamic = index.gaps.filter((g) => g.kind === 'dynamic-import' && !isTest(g.path) && (consumers.has(files.get(g.path)?.owner)));
     unknown.push(...dynamic.slice(0, 3).map(gapText));
     if (dynamic.length > 3) unknown.push(`${dynamic.length - 3} more run-time imports could hide a use.`);
-    for (const r of removed) unknown.push(`${r.path} was removed. Its former users come from snapshot ${r.snapshot}.`);
+    for (const r of removed.slice(0, 3)) unknown.push(`${r.path} was removed. Its former users come from snapshot ${r.snapshot}.`);
+    if (removed.length > 3) unknown.push(`${removed.length - 3} more removed files were checked the same way.`);
     if (Object.keys(renamed).length) unknown.push('Renamed files are checked under their new path.');
-    const p = page(source(maybe), ['impact', asked, reach], { cursor, limit });
-    if (p.error) return p;
     const n = source(sure).length;
-    const subject = asked.length === 1 ? (seeds[0]?.type === 'file' ? seeds[0].path : seeds[0]?.name ?? asked[0]) : `${asked.length} changed files`;
+    const subject = all.length === 1 ? (seeds[0]?.type === 'file' ? seeds[0].path : seeds[0]?.name ?? asked[0]) : `${all.length} changed files`;
     const names = unique(source(sure).map(([path]) => packages.get(files.get(path)?.owner)?.name).filter(Boolean));
-    return fit({
-      ...base(), targets: asked.slice(0, 20),
-      answer: n ? `${n} file${n === 1 ? ' uses' : 's use'} ${subject} directly${names.length ? `, in ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}` : ''}.` : broad.length ? `${subject} can affect a whole app.` : `No direct use of ${subject} was found.`,
-      apps: apps.map((t) => ({ id: t.id, name: packages.get(t.package).name ?? t.dir, kind: t.kind })),
-      direct: source(sure).slice(0, 50).map(row), possible: p.slice.map(row), checks, routes: routes.map((r) => ({ id: r.id, route: r.route, at: at(r.path, r.line) })), endpoints: endpoints.map((e) => ({ id: e.id, name: `${e.method} ${e.route}` })),
-      screens: screens.map((s) => ({ id: s.id.slice(7), name: s.name })), coverageMissing: missing, broad,
-      totals: { direct: n, possible: p.total, tests: tests.length }, truncated: !!p.next || n > 50, nextCursor: p.next, unknown: unique(unknown),
-      next: checks[0]?.command ? { action: 'run', command: checks[0].command } : n ? { action: 'explain', target: `file:${source(sure)[0][0]}` } : { action: 'find', query: subject },
-    }, budget, ['possible', 'routes', 'endpoints', 'screens', 'coverageMissing', 'checks', 'direct']);
+    const partial = asked.length < all.length;
+    if (partial) unknown.unshift(`Only the first ${asked.length} of ${all.length} files were examined. Check the rest with \`targets\` or a smaller range.`);
+    const rows = [...source(sure).map((x) => [x, true]), ...source(maybe).map((x) => [x, false])];
+    return paged(rows, ['impact', asked.length > 50 ? hashText(asked.join('\n')) : asked, reach], {
+      cursor, limit, budget, lists: ['direct', 'possible'], trim: ['changes', 'routes', 'endpoints', 'screens', 'coverageMissing', 'checks', 'apps'],
+      body: (first) => ({
+        ...base(), ...(asked.length <= 20 && !changes ? { targets: asked } : {}), ...(partial ? { partial: 'too-many-files' } : {}),
+        answer: n ? `${n} file${n === 1 ? ' uses' : 's use'} ${subject} directly${names.length ? `, in ${names.slice(0, 4).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}` : ''}.` : broad.length ? `${subject} can affect a whole app.` : `No direct use of ${subject} was found.`,
+        ...(first ? {
+          ...(changes ? { changes, revision } : {}),
+          apps: apps.map((t) => ({ id: t.id, name: packages.get(t.package).name ?? t.dir, kind: t.kind })), checks, routes: routes.map((r) => ({ id: r.id, route: r.route, at: at(r.path, r.line) })), endpoints: endpoints.map((e) => ({ id: e.id, name: `${e.method} ${e.route}` })),
+          screens: screens.map((s) => ({ id: s.id.slice(7), name: s.name })), coverageMissing: missing, broad: broad.slice(0, 5),
+        } : { apps: [], checks: [], routes: [], endpoints: [], screens: [], coverageMissing: [], broad: [] }),
+        totals: { direct: n, possible: source(maybe).length, tests: tests.length, ...(changes ? { changes: changes.length } : {}), examined: asked.length },
+        unknown: unique(unknown).slice(0, 8),
+        next: checks[0]?.command ? { action: 'run', command: checks[0].command } : n ? { action: 'explain', target: `file:${source(sure)[0][0]}` } : all.length === 1 ? { action: 'find', query: subject } : null,
+      }),
+      place: (page) => ({ direct: page.filter(([, sureRow]) => sureRow).map(([x]) => row(x)), possible: page.filter(([, sureRow]) => !sureRow).map(([x]) => row(x)) }),
+    });
   }
 
   // ---------- dependencies ----------

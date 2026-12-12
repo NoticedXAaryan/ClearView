@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { discoverApp, planScreens } from '../discover/index.mjs';
 import { launch, newContext, authProfile } from './browser.mjs';
-import { watchPage, inspectPage, issuesFor } from './checks.mjs';
+import { cleanIssues, watchPage, inspectPage, issuesFor } from './checks.mjs';
 import { measurePage, measurementIssues } from '../analyze/page.mjs';
 import { runHook } from '../plugins.mjs';
 import { slug, sleep, readJson, writeJson, log } from '../util/common.mjs';
+import { maskSelectors, safeText, safeUrl } from './privacy.mjs';
 import { forCaptureDevice } from './presets.mjs';
 import { appInScenario, scenarioVersion } from './simulation.mjs';
 
@@ -116,7 +117,7 @@ async function captureScreen(ctx, screen, device, config, app) {
     if (screen.prepare) await screen.prepare({ page, screen, device });
     await sleep(screen.settleMs ?? config.capture.settleMs);
     if (app.expected) expected = { ...app.expected, outcome: await page.locator(app.expected.visible).first().isVisible().catch(() => false) ? 'passed' : 'failed' };
-    const mask = [...(config.capture.mask ?? []), ...(screen.mask ?? [])].map((sel) => page.locator(sel));
+    const mask = maskSelectors(config, app, screen).map((sel) => page.locator(sel));
     await page.screenshot({ path: abs, fullPage: app.nativeDevice ? false : screen.fullPage ?? config.capture.fullPage, mask, animations: 'disabled', timeout: 30000 });
   } catch (error) {
     navError = String(error.message).split('\n')[0].slice(0, 300);
@@ -124,14 +125,14 @@ async function captureScreen(ctx, screen, device, config, app) {
   watcher.stop();
   const inspection = await inspectPage(page, config);
   const loginPath = profile?.loginUrl ? new URL(profile.loginUrl).pathname : null;
-  const issues = issuesFor({ status, requestedUrl: screen.url, finalUrl: page.url(), inspection, events: watcher.events, authOk: screen.auth ? auth.ok : undefined, loginPath, navError, expectStatus: screen.expectStatus });
-  const measured = navError ? { perf: null, a11y: null, headers: null, meta: null, links: [] } : await measurePage(page, response, config);
+  const issues = cleanIssues(issuesFor({ status, requestedUrl: screen.url, finalUrl: page.url(), inspection, events: watcher.events, authOk: screen.auth ? auth.ok : undefined, loginPath, navError, expectStatus: screen.expectStatus }));
+  const measured = navError ? { perf: null, a11y: null, headers: null, meta: null, links: [] } : await measurePage(page, response, config, maskSelectors(config, app, screen));
   issues.push(...measurementIssues(measured, config, app));
   if (app.expected && expected?.outcome === 'failed') issues.push({ kind: 'scenario', severity: 'error', message: `did not show the "${app.expected.label}" state` });
   const shot = {
     mode: app.fixtures ? 'fixture' : 'live',
     file: navError ? null : file,
-    status, finalUrl: page.url(), title: inspection.title, heading: inspection.heading,
+    status, finalUrl: safeUrl(page.url()), title: safeText(inspection.title), heading: safeText(inspection.heading, 80),
     issues, capturedAt: new Date().toISOString(),
     viewport: config.devices[device].viewport,
     ...(app.expected ? { expected: expected ?? { ...app.expected, outcome: 'unavailable' } } : {}),
