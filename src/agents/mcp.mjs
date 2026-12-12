@@ -24,7 +24,7 @@ export function mcpTools(config) {
   const text = (value) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
   // New tools answer without indentation: the same facts for fewer tokens.
   const compact = (value) => text(JSON.stringify(value));
-  const project = openProject(config, { tasks: () => { const roles = rolesFor(config); return loadReview(config.review.dir).comments.map((c) => ensureTask(c, roles)); } });
+  const project = openProject(config, { background: true, tasks: () => { const roles = rolesFor(config); return loadReview(config.review.dir).comments.map((c) => ensureTask(c, roles)); } });
   const snapshot = () => project.snapshot()?.snapshot ?? undefined;
   const s = (props, required = []) => ({ type: 'object', properties: props, required });
   return {

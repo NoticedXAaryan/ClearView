@@ -3,6 +3,7 @@
 // never touches the last good generation, and deleting the whole folder loses nothing a person wrote.
 import fs from 'node:fs';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { inventory, readProjectFile, hashText, pause, PARSED, PARSE_LIMIT } from './inventory.mjs';
 import { describeProject, ownerIndex } from './packages.mjs';
 import { parseFile, PARSER_VERSION } from './parse.mjs';
@@ -140,15 +141,37 @@ const cancelled = () => Object.assign(new Error('Scan cancelled. The previous in
  * snapshot stays current in every failure case.
  */
 const running = new Map();
+const LARGE = 2000;
+/** A long-lived server scans a large project on another thread, so requests are still answered meanwhile. */
+function choose(ctx, options) {
+  const files = ctx.background && options.write !== false ? readSnapshot(ctx)?.counts.files ?? Infinity : 0;
+  return files > LARGE ? scanAway(ctx, options) : runScan(ctx, options);
+}
+function scanAway({ config: _config, background: _background, ...ctx }, { signal, onProgress, fresh = false }) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(cancelled());
+    const worker = new Worker(new URL('./scan-worker.mjs', import.meta.url), { workerData: { ctx, fresh } });
+    const stop = () => worker.postMessage('abort');
+    signal?.addEventListener('abort', stop, { once: true });
+    const end = (fn, value) => { signal?.removeEventListener('abort', stop); fn(value); };
+    worker.on('message', (m) => {
+      if (m.progress) onProgress?.(m.progress);
+      else if (m.error) end(reject, Object.assign(new Error(m.error.message), m.error.code ? { code: m.error.code } : {}));
+      else { const index = readSnapshot(ctx); if (index) end(resolve, { index, stats: m.stats }); else end(reject, new Error('The scan finished but its result could not be read. Scan again.')); }
+    });
+    worker.once('error', (error) => end(reject, error));
+    worker.once('exit', () => end(reject, new Error('The scan stopped early. The last saved index is still in use.')));
+  });
+}
 /** Scan once even when several callers ask at the same time. Callers that can cancel get their own scan. */
 export function scanProject(ctx, options = {}) {
-  if (options.signal || options.fresh || options.write === false) return runScan(ctx, options);
+  if (options.signal || options.fresh || options.write === false) return choose(ctx, options);
   const key = `${ctx.root}|${ctx.dir}`;
-  if (!running.has(key)) running.set(key, runScan(ctx, options).finally(() => running.delete(key)));
+  if (!running.has(key)) running.set(key, choose(ctx, options).finally(() => running.delete(key)));
   return running.get(key);
 }
 
-async function runScan(ctx, { signal, onProgress, write = true, fresh = false } = {}) {
+export async function runScan(ctx, { signal, onProgress, write = true, fresh = false } = {}) {
   const started = performance.now();
   const startedAt = Date.now();
   if (!fs.existsSync(ctx.root) || !fs.statSync(ctx.root).isDirectory()) throw new Error('Choose an existing project folder with --root.');

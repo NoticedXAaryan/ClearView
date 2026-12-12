@@ -48,8 +48,9 @@ export const OPERATIONS = {
   tests: 'Imported test results with the cheapest rerun.',
 };
 
-export function openProject(config, { root, tasks = () => [] } = {}) {
-  const ctx = projectContext(config, { root });
+/** `background` is for servers: large scans then run on another thread. */
+export function openProject(config, { root, tasks = () => [], background = false } = {}) {
+  const ctx = { ...projectContext(config, { root }), background };
   const options = config?.project?.docs ?? {};
   let cache = null;
   const manifest = () => readJson(path.join(ctx.outDir, 'manifest.json'), EMPTY);

@@ -48,7 +48,19 @@ for (const size of sizes.length ? sizes : [1000, 10000]) {
   const times = [];
   for (let i = 0; i < 40; i++) { const t = performance.now(); await project.run('impact', { target: `packages/p1/src/f${i}.ts` }); await project.run('find', { query: `value${i}` }); times.push((performance.now() - t) / 2); }
   const disk = fs.readdirSync(project.ctx.dir, { recursive: true }).reduce((n, f) => { const s = fs.statSync(path.join(project.ctx.dir, f)); return n + (s.isFile() ? s.size : 0); }, 0);
-  console.log(`${cold.index.counts.files} files: cold ${cold.stats.ms.total} ms, unchanged ${warm.stats.ms.total} ms (${warm.stats.parsed} parsed), one edit ${edit.stats.ms.total} ms (${edit.stats.parsed} parsed), first answer ${Math.round(first)} ms, warm answer p50 ${pct(times, 0.5).toFixed(1)} ms p95 ${pct(times, 0.95).toFixed(1)} ms, longest pause ${Math.round(worst)} ms, peak memory ${mb(peak)} MB, disk ${mb(disk)} MB for ${fs.readdirSync(project.ctx.dir).filter((f) => f.startsWith('s_')).length} snapshots`);
+  // The same work as a server does it: how long could a request have waited?
+  const server = openProject(null, { root, background: true });
+  let wait = 0, then = performance.now();
+  const beat = setInterval(() => { const now = performance.now(); wait = Math.max(wait, now - then - 20); then = now; }, 20);
+  fs.appendFileSync(path.join(root, 'packages/p1/src/f6.ts'), '\nexport const edited = 1;\n');
+  const away = performance.now();
+  await server.scan({ fresh: true });
+  const awayMs = performance.now() - away;
+  clearInterval(beat);
+  const saved = [];
+  for (let i = 0; i < 40; i++) { const t = performance.now(); await project.run('impact', { target: `packages/p1/src/f${i}.ts`, fresh: 'saved' }); saved.push(performance.now() - t); }
+  console.log(`  saved-index impact p50 ${pct(saved, 0.5).toFixed(1)} ms p95 ${pct(saved, 0.95).toFixed(1)} ms; full scan from the server ${Math.round(awayMs)} ms with a longest pause of ${Math.round(wait)} ms`);
+  console.log(`${cold.index.counts.files} files: cold ${cold.stats.ms.total} ms, unchanged ${warm.stats.ms.total} ms (${warm.stats.parsed} parsed), one edit ${edit.stats.ms.total} ms (${edit.stats.parsed} parsed), first answer ${Math.round(first)} ms, answer checked against current files p50 ${pct(times, 0.5).toFixed(1)} ms p95 ${pct(times, 0.95).toFixed(1)} ms, longest pause ${Math.round(worst)} ms, peak memory ${mb(peak)} MB, disk ${mb(disk)} MB for ${fs.readdirSync(project.ctx.dir).filter((f) => f.startsWith('s_')).length} snapshots`);
 }
 
 // Context cost on the fixture. The baseline is the files a person would have to read to reach the same answer.

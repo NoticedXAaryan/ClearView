@@ -148,7 +148,9 @@ export function reproduction(run, n, command) {
   const target = run.observations[n - 1];
   const used = new Set();
   const steps = run.transitions.filter((t) => t.to <= n && t.action && !t.unchanged && run.observations[t.from - 1].context === target.context && !used.has(t.action) && used.add(t.action)).map((t) => ({ do: describeAction(actionOf(run, t)), from: nameOfState(run, run.observations[t.from - 1]), expect: nameOfState(run, run.observations[t.to - 1]) })).filter((s) => !/unidentified/.test(s.do));
-  return { start: run.observations.find((o) => o.context === target.context).url, steps, expect: nameOfState(run, target), command, mode: run.mode };
+  // The last steps matter most. A long session says how many came before instead of listing them all.
+  const kept = steps.slice(-12);
+  return { start: run.observations.find((o) => o.context === target.context).url, steps: kept, ...(steps.length > kept.length ? { earlier: steps.length - kept.length } : {}), expect: nameOfState(run, target), command, mode: run.mode };
 }
 
 const run0 = (p) => p.run.mode === 'imported' || p.subject.id.startsWith('live-');

@@ -14,6 +14,7 @@ export function pageObserver(o) {
   const emit = (message) => { try { window.__cvEmit(JSON.stringify(message)); } catch { /* the runner has gone */ } };
   const uids = new WeakMap();
   let nextUid = 1, sequence = 0, lastSignature = null, lastMarkers = null, timer = 0, cost = 1, pending = null;
+  let clean = false; // nothing has changed since the page was last read
   let acting = null, lastAction = null, actionId = 0, sent = 0, omitted = 0;
   const uid = (el) => { if (!uids.has(el)) uids.set(el, nextUid++); return uids.get(el); };
   const parentOf = (el) => el.parentElement ?? (el.getRootNode()?.host ?? null);
@@ -28,6 +29,8 @@ export function pageObserver(o) {
   const CONTENT = new Set(['heading', 'img', 'video', 'audio', 'canvas', 'progressbar', 'meter', 'status', 'alert', 'log', 'timer', 'dialog', 'alertdialog', 'main', 'navigation', 'complementary', 'region', 'form', 'tabpanel', 'columnheader', 'table', 'frame', 'embedded', 'item', 'graphic', 'label']);
   const REGION = new Set(['main', 'navigation', 'complementary', 'region', 'form', 'dialog', 'alertdialog', 'tabpanel']);
   function roleOf(el) {
+    // Most of a page is plain text wrappers with no attributes. Answer those without asking the browser more.
+    if (!el.hasAttributes()) { const t = el.tagName.toUpperCase(); if (!/^(INPUT|A|FORM|SVG|SECTION)$/.test(t)) return TAG_ROLE[t] ?? null; }
     const given = el.getAttribute('role')?.trim().split(/\s+/)[0];
     if (given && given !== 'presentation' && given !== 'none') return given;
     const tag = el.tagName.toUpperCase();
@@ -37,10 +40,10 @@ export function pageObserver(o) {
     if (tag === 'FORM') return el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby') || el.hasAttribute('name') ? 'form' : null;
     if (TAG_ROLE[tag]) return TAG_ROLE[tag];
     if (el.hasAttribute('data-cv-region') || (tag === 'SECTION' && (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')))) return 'region';
-    if (el.isContentEditable && !el.parentElement?.isContentEditable) return 'textbox';
+    if (el.hasAttribute('contenteditable') && el.isContentEditable && !el.parentElement?.isContentEditable) return 'textbox';
     if (o.itemKeys.some((k) => el.hasAttribute(k))) return 'item';
     if (el.hasAttribute('aria-live')) return el.getAttribute('aria-live') === 'assertive' ? 'alert' : 'status';
-    if (el.hasAttribute('onclick') || el.tabIndex >= 0) return 'custom';
+    if (el.hasAttribute('onclick') || ((el.hasAttribute('tabindex') || tag === 'AREA') && el.tabIndex >= 0)) return 'custom';
     return null;
   }
   const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -93,10 +96,11 @@ export function pageObserver(o) {
     const counts = { visited: 0, plain: 0, hidden: 0, covered: 0, ignored: 0, capped: false };
     const token = (region, value) => { (regions[region] ??= new Set()).add(value); };
     const stack = [];
-    const enter = (root, ctx) => { const list = root.children; for (let i = list.length - 1; i >= 0; i--) stack.push([list[i], ctx]); };
-    enter(document.documentElement.ownerDocument.body ?? document.documentElement, { parent: null, region: 'page', item: null, row: false, control: null, shadow: 0 });
+    const masked = (el) => o.masks.some((s) => { try { return el.matches(s); } catch { return true; } });
+    const enter = (root, ctx) => { const list = [...root.children], many = list.length > 2; for (let i = list.length - 1; i >= 0; i--) stack.push([list[i], ctx, many]); };
+    enter(document.documentElement.ownerDocument.body ?? document.documentElement, { parent: null, region: 'page', item: null, row: false, control: null, shadow: 0, covered: o.masks.length > 0 && matches(document.body ?? document.documentElement, o.masks) });
     while (stack.length) {
-      const [el, ctx] = stack.pop();
+      const [el, ctx, many] = stack.pop();
       if (++counts.visited > o.maxNodes) { counts.capped = true; break; }
       const tag = el.tagName.toUpperCase();
       if (/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|META|X-PW-GLASS|X-PW-HIGHLIGHT)$/.test(tag)) continue;
@@ -111,16 +115,16 @@ export function pageObserver(o) {
       let role = roleOf(el);
       if (role === 'graphic' && !ctx.control && !el.hasAttribute('aria-label') && !el.querySelector('title')) role = null;
       if ((role === 'dialog' || role === 'alertdialog') && !visible) continue;
-      const covered = o.masks.length && matches(el, o.masks);
-      const next = { ...ctx };
+      const covered = ctx.covered || (o.masks.length > 0 && masked(el));
+      const next = covered === ctx.covered ? { ...ctx } : { ...ctx, covered };
       const itemAttr = o.itemKeys.find((k) => el.hasAttribute(k));
       if (itemAttr && !covered) next.item = el.getAttribute(itemAttr).slice(0, 80);
-      if (!ctx.row && el.parentElement && el.parentElement.childElementCount > 2 && /^(LI|TR|ARTICLE|OPTION)$/.test(tag)) next.row = true;
+      if (!ctx.row && many && /^(LI|TR|ARTICLE|OPTION)$/.test(tag)) next.row = true;
       if (itemAttr) next.row = true;
       let index = ctx.parent;
       if (role && (INTERACTIVE.has(role) || CONTENT.has(role)) && visible) {
         const [name, from] = covered ? ['', 'covered'] : nameOf(el, role);
-        const key = keyOf(el);
+        const key = covered ? null : keyOf(el); // a key can hold a name too, so a covered one stays in the page
         if (covered) counts.covered++;
         const f = {
           disabled: el.matches?.(':disabled') || flag(el, 'disabled') || undefined, checked: typeof el.checked === 'boolean' && /^(checkbox|radio)$/.test(el.type) ? el.checked : flag(el, 'checked'),
@@ -129,7 +133,7 @@ export function pageObserver(o) {
         };
         for (const k in f) if (f[k] === undefined) delete f[k];
         if (REGION.has(role)) {
-          const own = el.getAttribute('data-cv-region') || key?.[0] || (role === 'region' || role === 'form' || role.includes('dialog') ? digits(name) : '') || role;
+          const own = (covered ? 'covered' : el.getAttribute('data-cv-region')) || key?.[0] || (role === 'region' || role === 'form' || role.includes('dialog') ? digits(name) : '') || role;
           next.region = role.includes('dialog') ? `dialog:${own}` : own;
           if (role.includes('dialog')) dialogs.push({ region: next.region, name });
         }
@@ -157,7 +161,7 @@ export function pageObserver(o) {
             for (let a = hit; a && !same; a = parentOf(a)) same = a === el;
             if (hit && !same && !el.contains(hit) && !hit.closest?.('x-pw-glass')) f.obscured = true;
           }
-          const src = sourceOf(el);
+          const src = covered ? null : sourceOf(el);
           const round = (n) => Math.round(n * 10) / 10;
           elements.push({ uid: uid(el), role, name, from, ...(covered ? { covered: true } : {}), ...(key ? { key: key[0], keyFrom: key[1] } : {}), region: next.region, ...(next.item != null ? { item: next.item } : {}), parent: ctx.parent, box: [r.left + scrollX, r.top + scrollY, r.width, r.height].map(round), ...(clip && !gone && (cut[0] > r.left + 1 || cut[1] > r.top + 1 || cut[2] < r.right - 1 || cut[3] < r.bottom - 1) ? { clip: [cut[0] + scrollX, cut[1] + scrollY, cut[2] - cut[0], cut[3] - cut[1]].map(round) } : {}), ...(layer ? { layer } : {}), ...(ctx.shadow ? { shadow: ctx.shadow } : {}), flags: f, ...(ctx.control != null && role === 'graphic' ? { part: ctx.control } : {}), ...(src ? { src } : {}) });
           index = uid(el);
@@ -165,14 +169,14 @@ export function pageObserver(o) {
         if (INTERACTIVE.has(role)) next.control = uid(el);
         next.parent = index;
       } else if (!role) counts.plain++;
-      if (marker != null && visible) { markers.push(`${next.region}=${marker.slice(0, 80)}`); token(next.region, `state:${marker}`); }
-      if (note != null) notes.push(note.slice(0, 80));
+      if (marker != null && visible) { const value = covered ? 'covered' : marker.slice(0, 80); markers.push(`${next.region}=${value}`); token(next.region, `state:${value}`); }
+      if (note != null && !covered) notes.push(note.slice(0, 80));
       if (full && !covered) {
         if (tag === 'CANVAS') boundaries.push({ uid: uid(el), kind: 'canvas', note: 'Shapes drawn on a canvas have no elements.' });
         else if (tag === 'VIDEO' || tag === 'EMBED' || tag === 'OBJECT') boundaries.push({ uid: uid(el), kind: tag.toLowerCase(), note: 'Content inside this media cannot be inspected.' });
         else if (tag === 'IFRAME') { let open = false; try { open = !!el.contentDocument && (!el.src || o.origins.includes(new URL(el.src, location.href).origin)); } catch { /* another origin */ } if (!open) boundaries.push({ uid: uid(el), kind: 'frame', note: 'This frame belongs to another site and was not read.' }); } else if (tag.includes('-') && !el.shadowRoot && !el.childElementCount && visible) boundaries.push({ uid: uid(el), kind: 'closed-component', note: 'This component does not expose its contents.' });
-        const total = Number(el.getAttribute('aria-rowcount') ?? el.getAttribute('aria-setsize'));
-        if (total > el.querySelectorAll('[role=row],tr,[role=option],[role=listitem],li').length) boundaries.push({ uid: uid(el), kind: 'virtual-list', note: `${total} rows are declared. Rows that are not rendered are unknown.` });
+        const total = el.hasAttributes() ? Number(el.getAttribute('aria-rowcount') ?? el.getAttribute('aria-setsize')) : 0;
+        if (total > 0 && total > el.querySelectorAll('[role=row],tr,[role=option],[role=listitem],li').length) boundaries.push({ uid: uid(el), kind: 'virtual-list', note: `${total} rows are declared. Rows that are not rendered are unknown.` });
       }
       if (el.shadowRoot) enter(el.shadowRoot, { ...next, shadow: next.shadow + 1 });
       enter(el, next);
@@ -189,11 +193,17 @@ export function pageObserver(o) {
     timer = 0;
     const cause = pending; pending = null;
     if (!document.body) return;
-    const light = read(false);
+    // A large page is read once, not twice: the light pass only saves work when nothing relevant changed.
+    const before = markersNow();
+    const r = force || before !== lastMarkers ? read(true) : null;
+    const light = r ?? read(false);
+    clean = true;
     if (light.signature === lastSignature && !force) return;
     if (sent >= o.maxObservations) { omitted++; emit({ kind: 'omitted', omitted }); lastSignature = light.signature; return; }
-    const r = read(true);
-    lastSignature = r.signature; lastMarkers = markersNow(); sent++;
+    report(r ?? read(true), reason, cause, before);
+  }
+  function report(r, reason, cause, seen) {
+    lastSignature = r.signature; lastMarkers = seen; sent++;
     const heading = r.elements.find((e) => e.role === 'heading' && !e.covered);
     const status = r.elements.find((e) => (e.role === 'alert' || e.role === 'status') && e.name && !e.covered);
     emit({ kind: 'observation', n: ++sequence, reason, wall: performance.timeOrigin + performance.now(), cause, url: location.href, heading: heading?.name ?? '', status: status?.name ?? '', view: { width: innerWidth, height: innerHeight, scrollX, scrollY, scale: devicePixelRatio, pageWidth: document.documentElement.scrollWidth, pageHeight: document.documentElement.scrollHeight, zoom: window.visualViewport?.scale ?? 1 }, ...r });
@@ -206,6 +216,7 @@ export function pageObserver(o) {
     else if (!pending?.action && lastAction && performance.now() - lastAction.t < 2000) pending = { action: lastAction, link: 'followed' };
   };
   function soon(reason) {
+    clean = false;
     noteCause();
     const now = performance.now();
     if (!timer) burst = now;
@@ -217,6 +228,7 @@ export function pageObserver(o) {
   const start = () => {
     const observer = new MutationObserver((records) => {
       if (records.every((r) => r.target.nodeType === 1 && r.target.closest?.('x-pw-glass') || [...r.addedNodes, ...r.removedNodes].some((n) => /^X-PW-/.test(n.tagName ?? '')))) return;
+      clean = false;
       for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1) watchShadow(n);
       // A declared state is recorded at once, so a state that lasts one frame is not lost.
       if (o.markers && records.some((r) => r.attributeName === 'data-cv-state' || r.type === 'childList')) {
@@ -233,7 +245,7 @@ export function pageObserver(o) {
     look('first view', true);
     addEventListener('load', () => soon('loaded'));
     for (const type of ['popstate', 'hashchange']) addEventListener(type, () => soon('address changed'));
-    for (const type of ['change', 'toggle', 'focusin', 'transitionend']) addEventListener(type, () => soon(type === 'focusin' ? 'focus moved' : 'page changed'), true);
+    for (const type of ['change', 'toggle', 'focusin', 'transitionend', 'animationend']) addEventListener(type, () => soon(type === 'focusin' ? 'focus moved' : 'page changed'), true);
   };
   const act = (type, target, extra = {}) => {
     // Finish describing the page as it was before this action changes it.
@@ -253,6 +265,9 @@ export function pageObserver(o) {
   addEventListener('change', (e) => act('change', origin(e)), true);
   // Only keys that operate controls. Typed characters are never noted.
   addEventListener('keydown', (e) => { if (['Enter', 'Escape', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) act('key', origin(e), { key: e.key === ' ' ? 'Space' : e.key }); }, true);
-  window.__cv = { signature: () => read(false).signature, look: (reason) => { clearTimeout(timer); look(reason ?? 'checkpoint', true); return lastSignature; }, flush: () => { if (timer) { clearTimeout(timer); look('page changed'); } return lastSignature; }, cost: () => cost };
+  window.__cv = { 
+    // A page that is slow to read is not read again when nothing has been reported as changed.
+    signature: () => (clean && cost > 10 ? lastSignature : read(false).signature),
+    look: (reason) => { clearTimeout(timer); look(reason ?? 'checkpoint', true); return lastSignature; }, flush: () => { if (timer) { clearTimeout(timer); look('page changed'); } return lastSignature; }, cost: () => cost };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 }

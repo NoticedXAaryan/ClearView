@@ -157,7 +157,7 @@ export function print(value) {
   if (v.observation != null && v.state) console.log(`Observation ${v.observation} of ${v.run}${v.image ? `  ${v.image}` : ''}`);
   if (v.changed && !Array.isArray(v.changed) && changes(v.changed).length) console.log(`\nWhat changed\n  ${changes(v.changed).slice(0, 12).join('\n  ')}`);
   if (v.coverage?.observations) console.log(`Declared ${v.coverage.declared ?? '—'}, declared and seen ${v.coverage.declaredSeen ?? '—'}. Possible in source ${v.coverage.candidates}. Seen ${v.coverage.namedStates}.`);
-  if (v.reproduce) { console.log('\nTo repeat it'); v.reproduce.steps.forEach((s, i) => console.log(`  ${i + 1}. ${s.do}`)); console.log(`  ${v.reproduce.command}`); }
+  if (v.reproduce) { console.log('\nTo repeat it'); if (v.reproduce.earlier) console.log(`  ${v.reproduce.earlier} earlier steps are in the recording.`); v.reproduce.steps.forEach((s, i) => console.log(`  ${i + 1}. ${s.do}`)); console.log(`  ${v.reproduce.command}`); }
   if (v.explanation) console.log(`${v.name}: ${v.explanation.text}${v.explanation.next ? `\nNext check: ${v.explanation.next}` : ''}`);
   for (const [key, list] of Object.entries(v)) {
     if (!Array.isArray(list) || !list.length || !LABELS[key] || key === 'unknown' || (key === 'targets' && typeof list[0] === 'string')) continue;

@@ -58,7 +58,7 @@ function sendFile(res, root, rel, req) {
 export function createServer(config, { meta: metaFn } = {}) {
   const meta = metaFn ?? (() => ({ manifest: loadManifest(config), roles: rolesFor(config), galleryRel: toPosix(path.relative(config.review.dir, config.outDir)) || '.' }));
   let capturing = false;
-  const project = openProject(config, { tasks: () => { const roles = rolesFor(config); return loadReview(config.review.dir).comments.map((c) => ensureTask(c, roles)); } });
+  const project = openProject(config, { background: true, tasks: () => { const roles = rolesFor(config); return loadReview(config.review.dir).comments.map((c) => ensureTask(c, roles)); } });
   // One scan at a time, in the background. Reading the saved index stays available while it runs.
   let scan = null;
   function startScan() {

@@ -120,6 +120,21 @@ test('states, inspector, notes and links for one unchanged address', { skip: pro
     }
     await p.close();
   }
+  // Browser zoom: at 200% and 400% a 1440-pixel window has this much room. The task still works by keyboard alone.
+  for (const zoom of [2, 4]) {
+    const context = await browser.newContext({ viewport: { width: 1440 / zoom, height: 900 / zoom }, deviceScaleFactor: zoom });
+    const p = await context.newPage();
+    await p.goto(link('flows', 'fail-and-retry--busy', 1, 'states', 4, '', 'inspect'));
+    const find = p.getByRole('searchbox', { name: 'Find an element in this state' });
+    await find.waitFor();
+    for (let i = 0; i < 80 && !(await find.evaluate((el) => el === document.activeElement)); i++) await p.keyboard.press('Tab');
+    await p.keyboard.type('continue');
+    for (let i = 0; i < 2; i++) await p.keyboard.press('Tab');
+    await p.keyboard.press('Enter');
+    await p.locator('.element-card').getByText(/Continue is disabled/).waitFor();
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `zoom ${zoom}`);
+    await context.close();
+  }
   // A saved copy opened as a file still shows the states.
   const file = await browser.newPage();
   await file.goto(pathToFileURL(path.join(config.outDir, 'index.html')).href + '#' + ['flows', 'fail-and-retry--busy', 1, 'states', 3, '', 'inspect'].map(encodeURIComponent).join('|'));

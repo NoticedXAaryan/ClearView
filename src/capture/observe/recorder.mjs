@@ -192,7 +192,7 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
       closed = true;
       const result = {
         schema: STATE_SCHEMA, normalizer: NORMALIZER, run, subject, name, appId, mode, device, scenario, role, at: new Date(startedWall).toISOString(), contexts: [...contexts.values()].map((c) => c.id).filter((id) => observations.some((x) => x.context === id)),
-        states: [...states.values()], observations, actions: actions.map(({ seen, ...a }) => ({ ...a, changed: seen })), transitions: transitions(observations, actions, requests), requests: requests.map(({ method, route, status, outcome, atMs, durationMs, correlation }) => ({ method, route, status, outcome, at: atMs, ms: durationMs, ...(correlation ? { correlation } : {}) })), steps,
+        states: [...states.values()], observations, actions: actions.map(({ seen, ...a }) => ({ ...a, changed: seen })), transitions: transitions(observations, actions, requests, omitted ? { until: observations.at(-1)?.at ?? 0 } : {}), requests: requests.map(({ method, route, status, outcome, atMs, durationMs, correlation }) => ({ method, route, status, outcome, at: atMs, ms: durationMs, ...(correlation ? { correlation } : {}) })), steps,
         sets: Object.fromEntries(sets), limits: { omitted, images, bytes, complete: omitted === 0 && !observations.some((x) => x.partial) }, declared: o.declared ?? null,
       };
       if (!observations.length) return null;
@@ -204,7 +204,7 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
 }
 
 /** Movement between observations in each window. Requests are listed by time; being last does not make one the cause. */
-export function transitions(observations, actions, requests) {
+export function transitions(observations, actions, requests, { until = Infinity } = {}) {
   const list = [];
   for (const context of new Set(observations.map((x) => x.context))) {
     const own = observations.filter((x) => x.context === context);
@@ -222,7 +222,8 @@ export function transitions(observations, actions, requests) {
   }
   // A response is noticed a moment after the page used it. Do not list it again for the change that follows.
   for (const t of list) t.requests = t.requests.filter((n) => { const r = requests[n], start = observations[t.from - 1].at; return !(r.atMs < start && r.durationMs != null && r.atMs + r.durationMs - start < 60 && list.some((x) => x !== t && x.context === t.context && x.to === t.from && x.requests.includes(n))); });
-  for (const a of actions.filter((x) => !x.seen && ['click', 'submit'].includes(x.type))) {
+  // After the recording limit nobody was watching, so an action there cannot be said to have done nothing.
+  for (const a of actions.filter((x) => !x.seen && x.at <= until && ['click', 'submit'].includes(x.type))) {
     const here = observations.findLast((x) => x.context === a.context && x.at <= a.at + 5);
     const twin = actions.some((x) => x !== a && x.seen && x.context === a.context && Math.abs(x.at - a.at) < 60);
     if (here && !twin) list.push({ from: here.n, to: here.n, context: a.context, ms: 0, trigger: 'action', action: a.id, basis: 'direct', requests: [], unchanged: true });
