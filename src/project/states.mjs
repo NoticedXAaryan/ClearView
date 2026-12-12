@@ -23,7 +23,7 @@ export const elementsAt = (run, n) => run.sets[run.observations[n - 1]?.set] ?? 
 export function ownerOf(list, e) { const by = new Map(list.map((x) => [x.uid, x])); if (e.part != null && by.has(e.part)) return by.get(e.part); if (CONTROL.has(e.role)) return e; for (let p = by.get(e.parent), n = 0; p && n < 20; p = by.get(p.parent), n++) if (CONTROL.has(p.role)) return p; return null; }
 
 /** Where an element may come from. Only a build hint or explicit attribute that names a real file counts as verified. */
-export function sourceFor(index, e, root = null) {
+export function sourceFor(index, e, root = null, stateKeys = []) {
   if (!index) return { verified: null, candidates: [] };
   const files = new Map(index.files.map((f) => [f.path, f]));
   const rel = (at) => { const m = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(String(at).replaceAll('\\', '/')); let p = m[1].replace(/^file:\/\/\/?/, '').replace(/[?#].*$/, ''); const base = root?.replaceAll('\\', '/').replace(/\/$/, '') + '/'; if (root && p.toLowerCase().startsWith(base.toLowerCase())) p = p.slice(base.length); p = p.replace(/^\.?\//, ''); if (files.has(p)) return { path: p, line: Number(m[2]) || null }; const tail = [...files.keys()].filter((f) => p.endsWith('/' + f) || f.endsWith('/' + p)); return tail.length === 1 ? { path: tail[0], line: Number(m[2]) || null } : null; };
@@ -34,6 +34,9 @@ export function sourceFor(index, e, root = null) {
   if (e.key) for (const u of index.ui ?? []) if (u.v === e.key && (u.a === e.keyFrom || (u.a !== 'id' && u.a !== 'label' && u.a !== 'data-cv-state'))) add(u, `same ${u.a}`, 5);
   if (e.name && e.from !== 'covered') { const d = labelDigest(e.name); for (const u of index.ui ?? []) if (u.a === 'label' && u.v === d) add(u, 'same label', 3); }
   if (e.src?.component) for (const [path, name, , line] of index.symbols) if (name === e.src.component) add({ path, line, d: name }, `component ${name}`, 2);
+  // A branch that shows this component for the recorded state makes its copy of a shared key more likely.
+  const shownBy = new Set((index.states ?? []).filter((c) => c.value && c.shows && stateKeys.includes(c.value)).map((c) => `${c.path}|${c.shows}`));
+  for (const c of found) if (shownBy.has(`${c.path}|${c.within}`)) { c.weight += 4; c.why.push('in the branch for this state'); }
   const candidates = found.filter((c) => !files.get(c.path)?.category?.includes('test')).sort((a, b) => b.weight - a.weight || (a.at < b.at ? -1 : 1)).slice(0, 5);
   return { verified, candidates: candidates.map(({ weight, ...c }) => c) };
 }
@@ -126,14 +129,15 @@ export function diagnose(run, { query = null, index = null, root = null } = {}) 
   const later = calm.length && calm.at(-1) === run.observations.findLast((o) => o.context === obs.context) ? calm.at(-1) : null;
   const control = spot.lead?.action?.element ?? null;
   const full = control && elementsAt(run, control.observation).find((e) => e.id === control.id);
-  const source = full ? sourceFor(index, full, root) : { verified: null, candidates: [] };
+  const keysAt = (n) => run.states.find((s) => s.id === run.observations[n - 1].state).keys;
+  const source = full ? sourceFor(index, full, root, keysAt(control.observation)) : { verified: null, candidates: [] };
   const alert = elementsAt(run, spot.n).find((e) => e.role === 'alert' && e.name);
   const next = { response: 'Open the request and its handler.', waiting: 'Record again with a longer wait.', rendering: 'Check the code that handles the response.', 'before-request': 'Check the control’s handler and the conditions around it.', 'first view': 'Check how the page starts.' }[arrived.phase];
   return {
     found: true, observation: spot.n, state: { id: obs.state, name: nameOfState(run, obs) }, at: obs.at, image: obs.image, imageNote: obs.imageNote,
-    control: control ? { ...control, source: source.verified?.at ?? null, ...(source.verified ? {} : { sourceCandidates: source.candidates.slice(0, 3) }) } : null, led: describeAction(spot.lead?.action), message: alert?.name ?? null,
+    control: control ? { ...control, region: full?.region ?? null, pressedIn: nameOfState(run, run.observations[control.observation - 1]), source: source.verified?.at ?? null, ...(source.verified ? {} : { sourceCandidates: source.candidates.slice(0, 3) }) } : null, led: describeAction(spot.lead?.action), message: alert?.name ?? null,
     phase: arrived.phase, evidence: arrived.text, changed: changes, recovered: later ? { observation: later.n, state: nameOfState(run, later) } : null,
-    answer: `${control ? `After ${describeAction(spot.lead.action).replace(/^./, (c) => c.toLowerCase())}, the` : 'The'} page showed "${nameOfState(run, obs)}"${alert ? `: ${alert.name.replace(/\.$/, '')}` : ''}. ${arrived.text}${later ? ` It then recovered and reached "${nameOfState(run, later)}".` : ''}`,
+    answer: `${control ? `After ${describeAction(spot.lead.action).replace(/^./, (c) => c.toLowerCase())} in "${nameOfState(run, run.observations[control.observation - 1])}", the` : 'The'} page showed "${nameOfState(run, obs)}"${alert ? `: ${alert.name.replace(/\.$/, '')}` : ''}. ${arrived.text}${later ? ` It then recovered and reached "${nameOfState(run, later)}".` : ''}`,
     next: { action: next, ...(arrived.requests[0] ? { find: arrived.requests[0].route } : source.verified ? { target: source.verified.at } : {}) },
     unknown: [...(into && into.basis === 'order' ? ['The order of events is recorded. It does not prove that the request caused the change.'] : []), ...(control && !source.verified ? ['No build hint names this control’s source file. Candidates are matched by key or label.'] : []), ...(control?.identity === 'instance' ? ['This control has no stable name or key, so it can only be followed within this run.'] : [])],
   };
@@ -142,8 +146,9 @@ export function diagnose(run, { query = null, index = null, root = null } = {}) 
 /** Shortest recorded way to an observation, as steps a person or script can repeat. */
 export function reproduction(run, n, command) {
   const target = run.observations[n - 1];
-  const steps = run.transitions.filter((t) => t.to <= n && t.action && !t.unchanged && run.observations[t.from - 1].context === target.context).map((t) => ({ do: describeAction(actionOf(run, t)), from: nameOfState(run, run.observations[t.from - 1]), expect: nameOfState(run, run.observations[t.to - 1]) }));
-  return { start: run.observations.find((o) => o.context === target.context).url, steps: steps.filter((s, i) => s.do !== steps[i - 1]?.do || s.from !== steps[i - 1]?.from), expect: nameOfState(run, target), command, mode: run.mode };
+  const used = new Set();
+  const steps = run.transitions.filter((t) => t.to <= n && t.action && !t.unchanged && run.observations[t.from - 1].context === target.context && !used.has(t.action) && used.add(t.action)).map((t) => ({ do: describeAction(actionOf(run, t)), from: nameOfState(run, run.observations[t.from - 1]), expect: nameOfState(run, run.observations[t.to - 1]) })).filter((s) => !/unidentified/.test(s.do));
+  return { start: run.observations.find((o) => o.context === target.context).url, steps, expect: nameOfState(run, target), command, mode: run.mode };
 }
 
 export function createStateQueries({ outDir, root, manifest, index, paged, base }) {
@@ -259,7 +264,7 @@ export function createStateQueries({ outDir, root, manifest, index, paged, base 
     const list = elementsAt(run, o.n);
     const e = list.find((x) => x.id === id || x.uid === id) ?? elementsAt(run, seen.at(-1).n).find((x) => x.id === id);
     const owner = ownerOf(list, e);
-    const source = sourceFor(index, owner ?? e, root);
+    const source = sourceFor(index, owner ?? e, root, run.states.find((s) => s.id === o.state).keys);
     const reason = disabledReason(run, o.n, e);
     const history = seen.map((x) => { const i = elementsAt(run, x.n).find((y) => y.id === e.id); return { observation: x.n, state: nameOfState(run, x), name: label(i), flags: Object.keys(i.flags).filter((k) => i.flags[k] && !['readonly', 'required'].includes(k)) }; });
     const used = run.transitions.filter((t) => actionOf(run, t)?.element?.id === (owner ?? e).id).map((t) => ({ from: t.from, to: t.to, result: t.unchanged ? 'No visible change' : nameOfState(run, run.observations[t.to - 1]), basis: t.basis }));

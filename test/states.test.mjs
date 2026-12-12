@@ -198,3 +198,100 @@ test('transitions: order is not cause, and unanswered clicks are kept', () => {
   assert.deepEqual(twins.map((e) => e.identity), ['instance', 'instance', 'name']);
   assert.ok(createRecorder);
 });
+
+// ---------- questions ----------
+import { openProject } from '../src/project/index.mjs';
+import { mcpTools } from '../src/agents/mcp.mjs';
+import { createServer } from '../src/review/server.mjs';
+import { compareElements, diagnose, phaseOf, sourceFor } from '../src/project/states.mjs';
+import { spawnSync } from 'node:child_process';
+
+test('which Continue failed after the retry: one answer from every interface', { skip, timeout: 90000 }, async (t) => {
+  const root = temp();
+  fs.cpSync('examples/service-desk', root, { recursive: true, filter: (f) => !/\.clearview$|clearview-review$/.test(f) });
+  const file = path.join(root, 'clearview.config.mjs');
+  const config = await loadConfig(file);
+  await runFlows(config, { browser: shared(), only: 'Fail and retry', scenario: 'busy' });
+  const project = openProject(config);
+  await project.scan();
+  const ask = { journey: 'fail-and-retry--busy', query: 'continue', budget: 1500 };
+  const d = await project.run('diagnose', ask);
+  assert.deepEqual([d.state.name, d.phase, d.control.name, d.control.pressedIn, d.control.region], ['failed', 'response', 'Continue', 'failed', 'desk'], 'the one on the error page, not the form or the dialog');
+  assert.match(d.evidence, /\/api\/requests\/retry answered 503/);
+  assert.match(d.control.sourceCandidates[0].at, /^app\/main\.js:46$/);
+  assert.equal(d.control.source, null, 'a matching key is a candidate, not a fact');
+  assert.equal(d.reproduce.steps.at(-1).do, 'Click Continue');
+  const server = createServer(config);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const http = await (await fetch(`http://127.0.0.1:${server.address().port}/api/project/diagnose?${new URLSearchParams(ask)}`)).json();
+  const mcp = JSON.parse((await mcpTools(config).clearview_project.run({ op: 'diagnose', ...ask })).content[0].text);
+  const cli = JSON.parse(spawnSync(process.execPath, [path.resolve('bin/clearview.mjs'), 'project', 'diagnose', ask.journey, '--query', 'continue', '--budget', '1500', '--json', '-c', file], { encoding: 'utf8' }).stdout);
+  const plain = JSON.parse(JSON.stringify(d));
+  for (const [name, other] of Object.entries({ http, mcp, cli })) assert.deepEqual(other, plain, name);
+  assert.ok(Math.ceil(Buffer.byteLength(JSON.stringify(mcp)) / 4) <= 1500);
+  // Source, search and coverage around the same run.
+  const seen = await project.run('states', { journey: ask.journey });
+  assert.deepEqual(seen.coverage.notSeen, ['countdown', 'done', 'supervisor']);
+  assert.ok(seen.coverage.candidatesNotSeen.includes('supervisor') && !JSON.stringify(seen.observations).includes('supervisor'));
+  const never = await project.run('states', { journey: ask.journey, state: 'supervisor' });
+  assert.match(never.error.message, /exists in source but was never seen/);
+  const open = (await project.run('elements', { journey: ask.journey, state: 'choices', query: 'printer' })).elements[0];
+  const detail = await project.run('elements', { journey: ask.journey, state: 'choices', element: open.id });
+  assert.deepEqual([detail.definition.at, detail.definition.how], ['app/main.js:31', 'named by the page']);
+  const icon = (await project.run('elements', { journey: ask.journey, state: 'choices', all: true })).elements.find((e) => e.role === 'graphic');
+  assert.match((await project.run('elements', { journey: ask.journey, state: 'choices', element: icon.id })).answer, /part of "Open Printer"/);
+  const off = (await project.run('elements', { journey: ask.journey, state: 'details', query: 'continue' })).elements[0];
+  assert.match((await project.run('elements', { journey: ask.journey, state: 'details', element: off.id })).answer, /disabled\. In this recording it became enabled when Share this with the desk team was checked/);
+  assert.ok((await project.run('find', { query: 'failed', kind: ['state'] })).results.length);
+  for (const op of ['elements', 'transitions', 'states']) {
+    const names = []; let cursor;
+    do { const a = await project.run(op, { journey: ask.journey, budget: 420, cursor }); assert.ok(!a.error, JSON.stringify(a.error)); names.push(...(a.elements ?? a.transitions ?? a.observations)); cursor = a.nextCursor; } while (cursor);
+    const whole = await project.run(op, { journey: ask.journey, limit: 200 });
+    assert.deepEqual(names, whole.elements ?? whole.transitions ?? whole.observations, op);
+  }
+});
+
+test('a page failure after a good response is not blamed on the service', { skip, timeout: 60000 }, async () => {
+  const r = await observe('<main id="m" data-cv-state="list"><h1>Orders</h1><button data-cv-key="load" id="l">Load</button></main>', `l.onclick=async()=>{const d=await(await fetch('/api/orders')).json();m.dataset.cvState='broken';m.innerHTML='<h1>Orders</h1><p role="alert">Something broke on this page</p>';d.missing.length}`, async ({ page, step }) => { await step('list'); await page.locator('#l').click(); await step('loaded', { expect: [{ state: 'ready', withinMs: 300 }] }); }, { fixtures: [{ path: '/api/orders', json: {} }] });
+  const d = diagnose(r.run);
+  assert.equal(d.phase, 'rendering');
+  assert.match(d.evidence, /answered 200/);
+  const quiet = await observe('<main data-cv-state="a"><h1>A</h1><button data-cv-key="go">Go</button></main>', '', async ({ page, step }) => { await step('a'); await page.locator('button').click(); await step('b', { expect: [{ state: 'b', withinMs: 200 }] }); });
+  const none = diagnose(quiet.run);
+  assert.ok(quiet.run.transitions.some((x) => x.unchanged), 'a click with no effect is recorded');
+  assert.ok(none.found && none.control.name === 'Go');
+});
+
+test('source claims need a real file; comparisons say when runs are not alike', async () => {
+  const index = { files: [{ path: 'src/Button.tsx', category: 'source' }, { path: 'src/Other.tsx', category: 'source' }], symbols: [], states: [], ui: [{ a: 'data-testid', v: 'save', path: 'src/Other.tsx', l: 4, d: 'Other' }] };
+  const e = { role: 'button', name: 'Save', key: 'save', keyFrom: 'data-testid', from: 'text', flags: {} };
+  assert.equal(sourceFor(index, { ...e, src: { at: 'C:/work/app/src/Button.tsx:12', by: 'react' } }, 'C:/work/app').verified.at, 'src/Button.tsx:12');
+  assert.equal(sourceFor(index, { ...e, src: { at: '/etc/passwd:1', by: 'attribute' } }, '/work').verified, null);
+  assert.deepEqual(sourceFor(index, e).candidates.map((c) => c.at), ['src/Other.tsx:4']);
+  const el = (id, extra) => ({ id, uid: id, role: 'button', name: id, region: 'm', identity: 'name', box: [0, 0, 1, 1], flags: {}, ...extra });
+  const diff = compareElements([el('a'), el('b'), el('x', { identity: 'instance' })], [el('b', { flags: { disabled: true }, box: [50, 0, 1, 1] }), el('c')], { sameRun: false });
+  assert.deepEqual([diff.added.map((x) => x.id), diff.removed.map((x) => x.id), diff.changed[0].what, diff.moved, diff.unresolved], [['c'], ['a'], ['disabled'], 1, 1]);
+  assert.equal(phaseOf({ requests: [] }, { requests: [] }).phase, 'before-request');
+  const project = openProject(normalizeConfig({ name: 'old', apps: [] }, temp()));
+  fs.mkdirSync(project.ctx.outDir, { recursive: true });
+  fs.writeFileSync(path.join(project.ctx.outDir, 'manifest.json'), JSON.stringify({ screens: [], flows: [{ id: 'f', name: 'F', steps: [] }] }));
+  const old = await project.run('states', { journey: 'F' });
+  assert.deepEqual([old.error.code, /--observe/.test(old.error.command)], ['no-state-detail', true]);
+});
+
+test('two runs of one journey are compared by state', { skip, timeout: 90000 }, async () => {
+  const config = await loadConfig('examples/service-desk/clearview.config.mjs');
+  config.outDir = temp();
+  await runFlows(config, { browser: shared(), only: 'Choose and cancel' });
+  const project = openProject({ ...config, root: path.resolve('examples/service-desk') });
+  assert.equal((await project.run('compare', { journey: 'Choose and cancel' })).error.code, 'no-earlier-run');
+  const main = config.apps[0].fixtures.find((f) => f.path === '/app/main.js');
+  main.body = main.body.replace("}, 'Cancel')", "}, 'Not now')").replace("el('button', { 'data-cv-key': 'back', onclick: () => go('choices') }, 'Back')", "''");
+  await runFlows(config, { browser: shared(), only: 'Choose and cancel' });
+  const c = await project.run('compare', { journey: 'Choose and cancel' });
+  assert.equal(c.comparable, true);
+  const text = JSON.stringify(c.differences);
+  assert.match(text, /Not now/);
+  assert.ok(c.differences.some((d) => d.removed.some((e) => e.name === 'Back')));
+});

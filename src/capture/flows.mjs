@@ -63,7 +63,7 @@ export function remember(config, manifest, what) {
   try { recordHistory(config, manifest, { ...what, snapshot: readSnapshot(projectContext(config))?.snapshot ?? null }); } catch (error) { log(`  Run history was not updated (${error.code ?? error.message}).`); }
 }
 
-async function runFlow(browser, config, flow, scenario, observe) {
+async function runFlow(browser, config, flow, scenario, watch) {
   const id = slug(flow.name) + (scenario ? `--${scenario}` : '');
   const base = config.apps.find((a) => a.id === flow.app || a.name === flow.app) ?? null;
   const app = scenario ? appInScenario(base, scenario) : base;
@@ -110,7 +110,7 @@ async function runFlow(browser, config, flow, scenario, observe) {
   const boundaries = [];
   trace?.attach(page);
   let error = null;
-  const watching = observeOptions(flow.observe ?? (observe || null));
+  const watching = observeOptions(flow.observe ?? (watch || null));
   const recorder = watching && app ? createRecorder(config, { subject: id, name: flow.name, appId: app.id, app, options: watching, masks, mode: app.fixtures ? 'fixture' : 'live', device, trace, scenario, role: authProfile(config, flow.auth)?.name ?? null }) : null;
   // Watching starts after sign-in, so a sign-in form is never observed.
   await recorder?.attach(context);
