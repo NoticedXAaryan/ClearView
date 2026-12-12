@@ -73,7 +73,7 @@ window.ClearViewStates = (cv, W) => {
 
   function stage(run, o, list, chosen, inspecting) {
     const toggle = h('button', { class: 'btn' + (inspecting ? '' : ' primary'), 'data-focus': 'inspect', 'aria-pressed': String(inspecting), onclick: () => go({ inspect: !inspecting, element: null }) }, icon('search'), inspecting ? 'Stop inspecting' : 'Inspect element');
-    const head = h('div', { class: 'state-head' }, h('h2', { tabindex: '-1' }, nameOf(run, o)), h('span', { class: 'kind' }, run.mode === 'fixture' ? 'Sample data' : 'Live run'), h('span', { class: 'grow' }), toggle);
+    const head = h('div', { class: 'state-head' }, h('h2', { tabindex: '-1' }, nameOf(run, o)), h('span', { class: 'kind' }, { fixture: 'Sample data', imported: 'Imported' }[run.mode] ?? 'Live run'), h('span', { class: 'grow' }), toggle);
     if (!o.image) return h('section', { class: 'state-stage', 'aria-label': 'Saved state' }, head, h('div', { class: 'no-image large' }, h('p', {}, o.imageNote ?? 'No image was saved.'), h('p', {}, `${plural(list.length, 'element')} were still recorded. Use Inspect element to read them.`)));
     const frame = h('div', { class: 'state-image' }, h('img', { src: o.image, alt: `${run.name}, ${nameOf(run, o)}`, onerror: (e) => e.currentTarget.replaceWith(h('p', { class: 'notice warn' }, 'This image is missing. The recorded elements are still available.')) }));
     if (inspecting) {

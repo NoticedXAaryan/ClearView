@@ -1,0 +1,149 @@
+{
+ "format": "clearview-view",
+ "version": 1,
+ "name": "Settings on windows",
+ "platform": {
+  "host": "windows",
+  "runtime": "native"
+ },
+ "views": [
+  {
+   "state": "empty",
+   "viewport": {
+    "width": 800,
+    "height": 600
+   },
+   "scale": 1.25,
+   "capturedAt": "2026-12-12T10:00:00.000Z",
+   "nodes": [
+    {
+     "id": "w",
+     "role": "main",
+     "name": "Window",
+     "box": [
+      0,
+      0,
+      800,
+      600
+     ]
+    },
+    {
+     "id": "h",
+     "parent": "w",
+     "role": "heading",
+     "name": "Préférences",
+     "box": [
+      20,
+      20,
+      300,
+      40
+     ]
+    },
+    {
+     "id": "b",
+     "parent": "w",
+     "role": "button",
+     "key": "save",
+     "name": "Save",
+     "box": [
+      20,
+      500,
+      120,
+      40
+     ],
+     "flags": {
+      "disabled": true
+     }
+    },
+    {
+     "id": "p",
+     "parent": "w",
+     "role": "text",
+     "name": "SENTINEL person",
+     "private": true,
+     "box": [
+      20,
+      100,
+      300,
+      20
+     ]
+    }
+   ],
+   "boundaries": [
+    {
+     "kind": "native menu",
+     "note": "The system menu is not part of this tree."
+    }
+   ]
+  },
+  {
+   "state": "ready",
+   "viewport": {
+    "width": 800,
+    "height": 600
+   },
+   "scale": 1.25,
+   "capturedAt": "2026-12-12T10:00:05.000Z",
+   "nodes": [
+    {
+     "id": "w",
+     "role": "main",
+     "name": "Window",
+     "box": [
+      0,
+      0,
+      800,
+      600
+     ]
+    },
+    {
+     "id": "h",
+     "parent": "w",
+     "role": "heading",
+     "name": "Préférences",
+     "box": [
+      20,
+      20,
+      300,
+      40
+     ]
+    },
+    {
+     "id": "b",
+     "parent": "w",
+     "role": "button",
+     "key": "save",
+     "name": "Save",
+     "box": [
+      20,
+      500,
+      120,
+      40
+     ],
+     "flags": {
+      "disabled": false
+     }
+    },
+    {
+     "id": "p",
+     "parent": "w",
+     "role": "text",
+     "name": "SENTINEL person",
+     "private": true,
+     "box": [
+      20,
+      100,
+      300,
+      20
+     ]
+    }
+   ],
+   "boundaries": [
+    {
+     "kind": "native menu",
+     "note": "The system menu is not part of this tree."
+    }
+   ]
+  }
+ ]
+}

@@ -52,6 +52,9 @@ Look
   capture [--scenario <name>|all]  screenshot every page on every device, with checks
   watch <file> --screen <id> --device <name>  refresh one capture when a source file changes
   flows [--check] [--observe] [--scenario <name>]  record journeys; --check exits nonzero for unmet or unavailable expectations
+  observe --connect <address> ["<name>"]  watch a running test app on this computer (--app, --seconds)
+  import-view <file> [--png <image>] [--scale <n>]  add a screen from Android, iOS or a desktop toolkit
+  capabilities              what is verified on which platform, and what this computer can do
   trace "<journey>"          inspect recorded actions and request timing
   settings [--only <name>]  list project setting names and locations
   map                       database diagrams and an infrastructure map
@@ -102,7 +105,7 @@ function opts(argv) {
       link: { type: 'string', multiple: true }, output: { type: 'string', multiple: true }, agent: { type: 'string' }, state: { type: 'string' }, to: { type: 'string' },
       help: { type: 'boolean', short: 'h' }, out: { type: 'string' }, agents: { type: 'boolean' }, force: { type: 'boolean' }, 'no-serve': { type: 'boolean' },
       'no-deps': { type: 'boolean' }, concurrency: { type: 'string' }, seconds: { type: 'string' }, 'allow-remote': { type: 'boolean' }, final: { type: 'boolean' },
-      root: { type: 'string' }, saved: { type: 'boolean' }, observe: { type: 'boolean' }, run: { type: 'string' }, observation: { type: 'string' }, query: { type: 'string' }, element: { type: 'string' }, role: { type: 'string' }, all: { type: 'boolean' }, refresh: { type: 'boolean' }, snapshot: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
+      root: { type: 'string' }, saved: { type: 'boolean' }, observe: { type: 'boolean' }, run: { type: 'string' }, observation: { type: 'string' }, scale: { type: 'string' }, query: { type: 'string' }, element: { type: 'string' }, role: { type: 'string' }, all: { type: 'boolean' }, refresh: { type: 'boolean' }, snapshot: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
       scope: { type: 'string' }, since: { type: 'string' }, changed: { type: 'boolean' }, task: { type: 'string' }, step: { type: 'string' }, check: { type: 'boolean' }, patch: { type: 'boolean' }, url: { type: 'string' }, remove: { type: 'boolean' },
       target: { type: 'string' }, after: { type: 'string' }, contract: { type: 'string' }, acceptance: { type: 'string' }, claim: { type: 'string' }, request: { type: 'string' }, minutes: { type: 'string' }, scenario: { type: 'string' }, markdown: { type: 'boolean' }, stdin: { type: 'boolean' },
     },
@@ -152,6 +155,16 @@ export async function main(argv = process.argv.slice(2)) {
         console.log(`${'  '.repeat(row.depth)}${row.name} (PID ${row.pid}) · ${memory}`);
       }
     }
+    return 0;
+  }
+  if (cmd === 'capabilities') {
+    const { CAPABILITIES, probe } = await import('./platform/capabilities.mjs');
+    const here = await probe(findConfig() || o.config ? await loadConfig(o.config).catch(() => null) : null);
+    if (o.json) { console.log(JSON.stringify({ here, surfaces: CAPABILITIES }, null, 2)); return 0; }
+    console.log(`This computer: ${here.host}, Node ${here.node}`);
+    for (const [name, state] of Object.entries(here.engines)) console.log(`  ${name.padEnd(10)} ${state}${state === 'not installed' ? `  (npx playwright install ${name})` : ''}`);
+    console.log(`\nWithout a browser you can still use ${here.withoutBrowser.join(', ')}.\n\n${'Surface'.padEnd(58)} source       recorded     elements     live         replay`);
+    for (const c of CAPABILITIES) { console.log(`${c.surface.padEnd(58)} ${[c.source, c.recorded, c.semantic, c.live, c.replay].map((x) => ({ verified: 'verified', implemented: 'untested', unsupported: '—' }[x]).padEnd(12)).join(' ')}`); if (c.limits) console.log(`    ${c.limits}.`); }
     return 0;
   }
   if (cmd === 'devices') {
@@ -204,7 +217,7 @@ export async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   // The gallery and the MCP server are useful before setup: they can show the inventory of any folder.
-  const bare = ['serve', 'mcp', 'build'].includes(cmd) && !o.config && (o.root || !findConfig());
+  const bare = ['serve', 'mcp', 'build', 'import-view'].includes(cmd) && !o.config && (o.root || !findConfig());
   const config = bare ? inventoryConfig(path.resolve(o.root ?? process.cwd())) : await loadConfig(o.config);
   switch (cmd ?? 'up') {
     case 'connect': {
@@ -284,6 +297,24 @@ export async function main(argv = process.argv.slice(2)) {
         console.error(result.count ? `${result.failed} journey(s) did not complete all checks. Open Journeys to inspect the failing step.` : 'No matching journeys to check.');
         return 1;
       }
+      return 0;
+    }
+    case 'observe': {
+      if (!o.connect) { console.error('Pass --connect with the debugging address of a test app on this computer, for example http://127.0.0.1:9222.'); return 2; }
+      const { observeLive } = await import('./capture/flows.mjs');
+      const abort = new AbortController();
+      process.once('SIGINT', () => abort.abort());
+      console.log('Watching. Use the app as usual; press Ctrl+C to finish. Nothing is pressed for you.');
+      const flow = await observeLive(config, { connect: o.connect, app: o.app, name: sub, seconds: Number(o.seconds ?? 300), signal: abort.signal });
+      buildGallery(config);
+      console.log(`Saved ${flow.states.states} states in ${flow.states.observations} observations. Open Journeys → ${flow.name} → States.`);
+      return 0;
+    }
+    case 'import-view': {
+      const { importView } = await import('./capture/observe/import.mjs');
+      const r = importView(config, sub, { name: o.text ?? null, app: o.app, image: o.png, scale: Number(o.scale ?? 1) });
+      buildGallery(config);
+      console.log(`Imported ${r.observations} view${r.observations === 1 ? '' : 's'} with ${r.elements} elements from ${r.platform.host}. Field contents were left out.`);
       return 0;
     }
     case 'trace': {

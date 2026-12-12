@@ -8,7 +8,7 @@ import { label, subjects } from './states.mjs';
 import { provenEndpoint, traceFor } from './traces.mjs';
 
 const edge = (from, to, kind, basis, extra = {}) => ({ id: 'e_' + hashText(`${from}|${to}|${kind}`).slice(0, 12), from, to, kind, basis, path: null, line: null, ...extra });
-const observed = (mode) => (mode === 'fixture' ? 'fixture-observed' : 'live-observed');
+const observed = (mode) => ({ fixture: 'fixture-observed', imported: 'imported-observed' }[mode] ?? 'live-observed');
 
 /** Which endpoints could have answered a recorded request from this app. */
 export function matchObserved(index, { method, route }, packageId) {
@@ -80,7 +80,7 @@ export function runtimeOverlay(index, manifest, traces = [], { readRun = () => n
       for (const r of step.trace?.requests ?? []) {
         if (r.type === 'document') continue;
         const hit = matchObserved(index, r, pkg?.id);
-        const trace = flow.mode === 'fixture' ? null : traceFor(traces, r);
+        const trace = ['fixture', 'imported'].includes(flow.mode) ? null : traceFor(traces, r);
         const proven = provenEndpoint(index, trace, hit.candidates, { normalize: normalizeRoute });
         for (const c of proven ? [proven] : hit.candidates) {
           const ep = index.endpoints.find((e) => e.id === c);
@@ -104,7 +104,7 @@ function addStates(nodes, edges, index, manifest, readRun) {
       if (known.has(state.id)) continue;
       known.add(state.id);
       const first = run.observations.find((o) => o.state === state.id);
-      nodes.push({ id: state.id, type: 'state', name: state.name, app: run.appId, path: null, package: null, mode: run.mode, capturedAt: run.at, recording: s.id, run: run.run, n: first.n, summary: `State "${state.name}" of ${s.name}, seen ${state.visits} time${state.visits === 1 ? '' : 's'} in a ${run.mode === 'fixture' ? 'sample-data' : 'live'} run.` });
+      nodes.push({ id: state.id, type: 'state', name: state.name, app: run.appId, path: null, package: null, mode: run.mode, capturedAt: run.at, recording: s.id, run: run.run, n: first.n, summary: `State "${state.name}" of ${s.name}, seen ${state.visits} time${state.visits === 1 ? '' : 's'} in a ${{ fixture: 'sample-data', imported: 'imported' }[run.mode] ?? 'live'} run.` });
       const matches = (index.states ?? []).filter((c) => c.value && state.keys.includes(c.value));
       for (const c of matches) edges.push(edge(state.id, c.id, 'mayMatch', 'inferred', { path: c.path, line: c.line, match: matches.length === 1 ? 'single' : 'ambiguous' }));
     }
@@ -136,7 +136,7 @@ export function evidencePath(q, flow, step, traces = []) {
   if (action) path.push({ kind: 'action', name: action.label ?? 'Click', known: action.matched, basis: observed(flow.mode), ...(action.matched ? {} : { reason: 'The control was not found, so nothing was clicked.' }) });
   const requests = (step.trace?.requests ?? []).filter((r) => r.type !== 'document').map((r, i) => {
     const hit = matchObserved(index, r, pkg?.id);
-    const trace = flow.mode === 'fixture' ? null : traceFor(traces, r);
+    const trace = ['fixture', 'imported'].includes(flow.mode) ? null : traceFor(traces, r);
     const proven = provenEndpoint(index, trace, hit.candidates, { normalize: normalizeRoute });
     if (proven) Object.assign(hit, { match: 'single', candidates: [proven] });
     const item = { index: i, kind: 'request', name: `${r.method} ${r.route}`, status: r.status, outcome: r.outcome, durationMs: r.durationMs, known: true, basis: observed(flow.mode), match: hit.match, candidates: hit.candidates.map((c) => { const e = index.endpoints.find((x) => x.id === c); return { id: c, name: `${e.method} ${e.route}`, at: `${e.path}:${e.line}`, package: index.packages.find((p) => p.id === e.package)?.name ?? e.package, handler: e.handler, middleware: e.middleware }; }) };

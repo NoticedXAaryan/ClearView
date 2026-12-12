@@ -8,9 +8,9 @@ const FLOW = new Set(['renders', 'wrappedBy', 'references', 'sends', 'mayReach',
 const USE = new Set(['imports', 'uses', 'reexports', 'references']);
 export const BASIS_WORDS = {
   declared: 'Declared in a manifest', static: 'Read from source', convention: 'Matched by file convention', inferred: 'Likely, not confirmed',
-  'fixture-observed': 'Seen with sample data', 'live-observed': 'Seen in a live run', 'trace-observed': 'Seen in an imported trace',
+  'fixture-observed': 'Seen with sample data', 'live-observed': 'Seen in a live run', 'trace-observed': 'Seen in an imported trace', 'imported-observed': 'Seen in an imported screen',
 };
-const rank = { 'live-observed': 0, 'trace-observed': 0, 'fixture-observed': 1, declared: 2, static: 2, convention: 3, inferred: 4 };
+const rank = { 'imported-observed': 1, 'live-observed': 0, 'trace-observed': 0, 'fixture-observed': 1, declared: 2, static: 2, convention: 3, inferred: 4 };
 const fileOf = (id) => id.startsWith('file:') ? id.slice(5) : id.startsWith('symbol:') ? id.slice(7).replace(/#[^#]*$/, '') : null;
 const at = (p, line) => p ? (line ? `${p}:${line}` : p) : null;
 const unique = (list) => [...new Set(list)];

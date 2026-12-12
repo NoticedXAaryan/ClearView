@@ -5,7 +5,7 @@ window.ClearViewWorkspace = (cv) => {
   const { h, icon, D, M, S, R, go, navigate, render, api, store, plural, header, workspacePage, tabs, toast, copyText, openComposer, openScreen, title, tone, devName, stateOf } = cv;
 
   // ---------- words ----------
-  const BASIS = { declared: 'Declared', static: 'In source', convention: 'File convention', inferred: 'Likely', configured: 'Configured', corrected: 'Corrected by you', default: 'Framework default', 'fixture-observed': 'Sample data', 'live-observed': 'Live run', 'trace-observed': 'Seen in trace' };
+  const BASIS = { declared: 'Declared', static: 'In source', convention: 'File convention', inferred: 'Likely', configured: 'Configured', corrected: 'Corrected by you', default: 'Framework default', 'fixture-observed': 'Sample data', 'live-observed': 'Live run', 'trace-observed': 'Seen in trace', 'imported-observed': 'Imported' };
   const VIA = { renders: 'renders it', wrappedBy: 'layout', references: 'uses it', imports: 'imports it', uses: 'imports it', reexports: 're-exports it', sends: 'sends it', mayReach: 'may answer', reached: 'answered', handledBy: 'handler', guardedBy: 'runs first', mayRead: 'may read', mayWrite: 'may write', shows: 'shows' };
   const KIND = { web: 'Web app', api: 'Service', library: 'Library', cli: 'Command-line tool', worker: 'Worker', mobile: 'Mobile app', desktop: 'Desktop app', program: 'Program', ignore: 'Ignored' };
   const ago = (at) => {
@@ -183,7 +183,7 @@ window.ClearViewWorkspace = (cv) => {
       if (bad < 0 && !f.error) continue;
       const step = f.steps[Math.max(0, bad)];
       const check = step?.checks?.find((c) => c.outcome === 'failed');
-      rows.push({ key: 'flow-' + f.id, rank: f.mode === 'fixture' ? 1 : 0, name: f.name, why: check ? `${step.name}: ${check.detail}` : f.error, meta: [f.app, f.mode === 'fixture' ? 'sample data' : 'live run', ago(f.capturedAt)], image: step?.file, action: 'Inspect step', open: () => navigate('flows', { flow: i, step: Math.max(0, bad), flowTab: 'evidence' }) });
+      rows.push({ key: 'flow-' + f.id, rank: f.mode === 'fixture' ? 1 : 0, name: f.name, why: check ? `${step.name}: ${check.detail}` : f.error, meta: [f.app, { fixture: 'sample data', imported: 'imported' }[f.mode] ?? 'live run', ago(f.capturedAt)], image: step?.file, action: 'Inspect step', open: () => navigate('flows', { flow: i, step: Math.max(0, bad), flowTab: 'evidence' }) });
     }
     const expected = D.expected?.findings ?? {};
     // One row per screen: several symptoms of one broken page are one thing to look at. Console noise never leads.

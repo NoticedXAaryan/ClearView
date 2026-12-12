@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { launch, newContext, contextOptions, authProfile, videoSupport } from './browser.mjs';
+import { attachTo, launch, newContext, contextOptions, authProfile, videoSupport } from './browser.mjs';
 import { maskSelectors, recordingPolicy, safeText, safeUrl } from './privacy.mjs';
 import { cleanIssues, inspectPage, issuesFor, watchPage } from './checks.mjs';
 import { loadManifest, saveManifest } from './capture.mjs';
@@ -217,4 +217,28 @@ async function runFlow(browser, config, flow, scenario, watch) {
 function manifestRoutes(app, config) {
   const discovered = loadManifest(config).apps?.find((a) => a.id === app?.id)?.routes ?? [];
   return [...new Set([...discovered.map((item) => item.pattern), ...((app?.screens ?? []).map((s) => s.path))].filter((route) => typeof route === 'string' && route.startsWith('/') && !/[?#]/.test(route)))];
+}
+
+/**
+ * Watch a running test app while a person uses it. Clear View presses nothing. Ends after `seconds` or on abort.
+ * The result is a live recording with states and no checks.
+ */
+export async function observeLive(config, { connect, app: wanted, name = 'Live session', seconds = 300, signal } = {}) {
+  const app = config.apps.find((a) => !wanted || a.id === wanted || a.name === wanted);
+  if (!app) throw new Error('Choose an app from the config with --app.');
+  const browser = await attachTo(connect);
+  const context = browser.contexts()[0];
+  if (!context) { await browser.close(); throw new Error('The app has no open window to watch.'); }
+  const id = 'live-' + slug(name), masks = maskSelectors(config, app);
+  const recorder = createRecorder(config, { subject: id, name, appId: app.id, app, options: observeOptions(app.observe ?? true), masks, mode: 'live', device: 'running window' });
+  await recorder.attach(context);
+  await new Promise((resolve) => { const timer = setTimeout(resolve, Math.min(3600, Math.max(1, seconds)) * 1000); const stop = () => { clearTimeout(timer); resolve(); }; if (signal?.aborted) stop(); signal?.addEventListener('abort', stop, { once: true }); browser.once('disconnected', stop); });
+  const states = await recorder.finish();
+  await browser.close().catch(() => {}); // only disconnects; the app keeps running
+  if (!states) throw new Error(`No page at ${app.baseUrl} was seen. Check the app address in the config.`);
+  const manifest = loadManifest(config);
+  const entry = { mode: 'live', id, name, app: app.name, appId: app.id, device: 'running window', description: 'Watched while a person used the app.', auth: null, steps: [], video: null, error: null, durationSec: null, capturedAt: new Date().toISOString(), viewport: null, states };
+  manifest.flows = [...(manifest.flows ?? []).filter((f) => f.id !== id), entry];
+  saveManifest(config, manifest);
+  return entry;
 }

@@ -71,9 +71,11 @@ export function pageObserver(o) {
   function sourceOf(el) {
     const given = el.getAttribute('data-cv-source');
     if (given) return { at: given.slice(0, 200), by: 'attribute' };
+    // Vue keeps its link to the component out of enumeration.
+    const vue = el.__vueParentComponent?.type;
+    if (vue) return { at: vue.__file, by: 'vue', component: String(vue.__name || vue.name || '').slice(0, 80) || undefined };
     for (const k in el) {
       if (k.startsWith('__reactFiber$')) { for (let f = el[k], n = 0; f && n < 12; f = f.return, n++) { const s = f._debugSource; const type = typeof f.type === 'function' ? f.type.displayName || f.type.name : null; if (s?.fileName) return { at: `${s.fileName}:${s.lineNumber}`, by: 'react', component: type }; if (type) return { by: 'react', component: String(type).slice(0, 80) }; } return null; }
-      if (k === '__vueParentComponent') { const t = el[k]?.type; return t ? { at: t.__file, by: 'vue', component: String(t.__name || t.name || '').slice(0, 80) || undefined } : null; }
       if (k === '__svelte_meta') { const l = el[k]?.loc; return l?.file ? { at: `${l.file}:${l.line}`, by: 'svelte' } : null; }
     }
     return null;

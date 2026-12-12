@@ -902,10 +902,10 @@
     const failed = checks.filter((check) => check.outcome === 'failed').length;
     const unavailable = checks.filter((check) => check.outcome === 'unavailable').length;
     inner.append(h('section', { class: 'card journey-summary' },
-      h('div', { class: 'journey-run-meta' }, h('span', { class: 'kind' }, f.mode === 'fixture' ? 'Sample data, not the live service' : f.mode === 'live' ? 'Live app' : 'Recorded run'),
+      h('div', { class: 'journey-run-meta' }, h('span', { class: 'kind' }, f.mode === 'imported' ? 'Imported, not run by Clear View' : f.mode === 'fixture' ? 'Sample data, not the live service' : f.mode === 'live' ? 'Live app' : 'Recorded run'),
         h('span', {}, plural(f.steps.length, 'step')), Number.isFinite(f.durationSec) ? h('span', {}, `${f.durationSec} s`) : null,
         checks.length ? h('span', {}, [plural(checks.length, 'check'), failed ? `${failed} failed` : null, unavailable ? `${unavailable} unavailable` : null].filter(Boolean).join(' · ')) : null),
-      h('h2', {}, f.steps.length > 1 ? [f.steps[0].name, ' → ', f.steps.at(-1).name] : f.steps[0]?.name ?? 'No steps captured'),
+      !f.steps.length ? null : h('h2', {}, f.steps.length > 1 ? [f.steps[0].name, ' → ', f.steps.at(-1).name] : f.steps[0]?.name ?? 'No steps captured'),
       f.description ? h('p', { class: 'sub' }, f.description) : null,
       f.videoNote ? h('p', { class: 'sub' }, f.videoNote) : null, f.states && S.flowTab !== 'states' ? h('div', {}, h('button', { class: 'btn', 'data-focus': 'open-states', onclick: () => go({ flowTab: 'states', observation: st?.observation ?? null }) }, `See ${plural(f.states.states, 'state')}`)) : null));
     if (f.error) inner.append(h('div', { class: 'explain-box' }, h('h2', {}, 'This journey stopped early'), h('p', {}, f.error)));

@@ -34,7 +34,20 @@ export interface Screen {
 
 export interface FixtureResponse { path: string; method?: string; status?: number; contentType?: string; body?: string | Uint8Array; json?: unknown; delayMs?: number; hang?: boolean }
 
+/** Record states and elements. The address can stay the same throughout. */
+export interface ObserveOptions {
+  /** State names this journey should show. Used for coverage, never invented. */
+  declared?: string[];
+  /** Attributes that hold a stable control name. data-cv-key and data-testid are always read. */
+  keys?: string[];
+  /** Attributes that identify a repeated row without naming a person. data-cv-item is always read. */
+  itemKeys?: string[];
+  ignore?: string[]; include?: string[]; origins?: string[];
+  images?: boolean; quiet?: number; maxWait?: number; readyMs?: number; maxObservations?: number; maxImages?: number; maxElements?: number; maxNodes?: number; maxBytes?: number;
+}
+
 export interface App {
+  observe?: boolean | ObserveOptions;
   /** Capture only this configured device and preserve its viewport aspect ratio. */
   nativeDevice?: string;
   /** Fulfil all browser HTTP requests from these public synthetic responses. */
@@ -64,7 +77,7 @@ export type AuthProfile =
 export interface FlowContext {
   page: any;
   context: any;
-  step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean; expect?: StepExpectation[]; mask?: string[] }) => Promise<any>;
+  step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean; expect?: StepExpectation[]; mask?: string[]; ready?: string; readyMs?: number }) => Promise<any>;
   click: (patterns: RegExp | string | (RegExp | string)[], label?: string) => Promise<string | null>;
   clickText: (page: any, patterns: RegExp | string | (RegExp | string)[]) => Promise<string | null>;
   openPage: (opts?: { device?: string; auth?: string | null }) => Promise<any>;
@@ -77,12 +90,13 @@ export interface FlowContext {
   device: string;
 }
 
-export type StepExpectation = { label: string; phase?: string; maxMs?: number } & (
+export type StepExpectation = { label?: string; state: string; withinMs?: number } | { label: string; phase?: string; maxMs?: number } & (
   { visible: string } | { operationId: string; status?: number; contract?: boolean } |
   { request: { route: string; method?: string; status?: number } }
 );
 
 export interface Flow {
+  observe?: boolean | ObserveOptions;
   name: string;
   app?: string;
   device?: string;
@@ -128,14 +142,14 @@ export interface Config {
   agents?: { briefGuidance?: string; roles?: Partial<Record<'fix' | 'design' | 'asset' | 'motion' | 'copy' | 'idea', string>>; integrateAssetsWith?: string | null; agents?: Record<string, { label: string; strengths?: string }> };
   map?: false | { databases?: DatabaseSource[]; detect?: boolean; infra?: false | { root?: string; ignore?: string[]; exclude?: string[]; hideLibraries?: boolean; nodes?: { id: string; label?: string; kind?: string; detail?: string; ports?: number[] }[]; edges?: { from: string; to: string; label?: string; kind?: string }[] } };
   openDesign?: { project?: string; cli?: string; electron?: string; daemonUrl?: string };
-  browser?: { headless?: boolean; channel?: string; executablePath?: string; args?: string[]; ignoreHTTPSErrors?: boolean };
+  browser?: { engine?: 'chromium' | 'firefox' | 'webkit'; headless?: boolean; channel?: string; executablePath?: string; args?: string[]; ignoreHTTPSErrors?: boolean };
   assets?: { models: Record<string, { label?: string; format?: 'png' | 'glb'; type?: 'comfyui'; url?: string; workflow?: string; textNode?: string; outputNode?: string; generate?: (input: { task: any; brief: string; format: 'png' | 'glb' }) => Buffer | Promise<Buffer> }> };
   plugins?: (string | Plugin)[];
   /** Source index settings. `exclude` uses .gitignore syntax; `docs` chooses which guides the Documents view may show. */
   project?: { exclude?: string[]; maxFiles?: number; docs?: { include?: string[]; exclude?: string[] } };
 }
 
-export type ProjectOperation = 'summary' | 'find' | 'explain' | 'path' | 'impact' | 'changes' | 'why' | 'context' | 'step' | 'investigate' | 'working' | 'runbook' | 'docs' | 'tests';
+export type ProjectOperation = 'states' | 'elements' | 'transitions' | 'diagnose' | 'compare' | 'summary' | 'find' | 'explain' | 'path' | 'impact' | 'changes' | 'why' | 'context' | 'step' | 'investigate' | 'working' | 'runbook' | 'docs' | 'tests';
 export interface ProjectAnswer { schemaVersion: number; snapshot?: string | null; answer?: string; unknown?: string[]; truncated?: boolean; nextCursor?: string | null; error?: { code: string; message: string }; next?: { action: string; [key: string]: unknown } | null; [key: string]: unknown }
 /** Read the source index. `scan` writes only inside Clear View's output folder. */
 export function openProject(config: Config | null, options?: { root?: string }): {

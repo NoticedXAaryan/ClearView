@@ -80,6 +80,8 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
     await context.addInitScript(pageObserver, script);
     // Pages opened by the app keep their own timeline. They are not assumed to follow from a particular click.
     context.on('page', (page) => hub.current.page(page));
+    // When joining an app that is already open, its current pages are read too.
+    for (const page of context.pages()) { timeline(page, label ?? 'window'); for (const frame of page.frames()) await frame.evaluate(pageObserver, script).catch(() => {}); }
   }
   function receive({ page, frame }, text, label) {
     if (text.length > 4 * 1024 * 1024) { omitted++; return; }

@@ -151,6 +151,7 @@ export function reproduction(run, n, command) {
   return { start: run.observations.find((o) => o.context === target.context).url, steps, expect: nameOfState(run, target), command, mode: run.mode };
 }
 
+const run0 = (p) => p.run.mode === 'imported' || p.subject.id.startsWith('live-');
 export function createStateQueries({ outDir, root, manifest, index, paged, base }) {
   const all = subjects(manifest);
   const load = (subject) => (subject?.summary ? readRun(outDir, subject.summary.run) : null);
@@ -165,7 +166,7 @@ export function createStateQueries({ outDir, root, manifest, index, paged, base 
     return run ? { run, subject } : { error: problem('no-state-detail', UNAVAILABLE, { command: subject.kind === 'journey' ? `clearview flows --flow ${subject.id} --observe` : `clearview capture --screen ${subject.id.split('|')[0]} --observe` }) };
   };
   const head = (run) => ({ ...base(), run: run.run, mode: run.mode, recordedAt: run.at, device: run.device, ...(run.scenario ? { scenario: run.scenario } : {}) });
-  const limits = (run) => [...(run.limits.omitted ? [`${run.limits.omitted} later changes were left out because the run reached its limit.`] : []), ...(run.observations.some((o) => o.partial) ? ['Part of a very large page was not read.'] : []), ...(run.mode === 'fixture' ? ['This run used sample data. It does not show how the live service behaves.'] : [])];
+  const limits = (run) => [...(run.limits.omitted ? [`${run.limits.omitted} later changes were left out because the run reached its limit.`] : []), ...(run.observations.some((o) => o.partial) ? ['Part of a very large page was not read.'] : []), ...(run.mode === 'imported' ? [`This screen was imported from ${run.platform.host}. Clear View did not run or check the app.`] : []), ...(run.mode === 'fixture' ? ['This run used sample data. It does not show how the live service behaves.'] : [])];
   const candidatesFor = (run) => { const app = index?.apps.find((a) => a.id === run.appId); const dir = app?.dir; return (index?.states ?? []).filter((c) => ['switch', 'conditional', 'guard', 'machine'].includes(c.kind) && (dir == null || dir === '.' || c.path.startsWith(dir + '/'))); };
   const obsRow = (run, o) => ({ n: o.n, state: o.state, name: nameOfState(run, o), at: o.at, ...(o.context !== 'main' ? { window: o.context } : {}), image: o.image, ...(o.imageNote ? { imageNote: o.imageNote } : {}), visit: run.observations.filter((x) => x.state === o.state && x.n <= o.n).length });
 
@@ -213,7 +214,7 @@ export function createStateQueries({ outDir, root, manifest, index, paged, base 
     diagnose(args = {}) {
       const p = pick(args); if (p.error) return p.error;
       const d = diagnose(p.run, { query: args.query, index, root });
-      return { ...head(p.run), ...d, ...(d.found ? { reproduce: reproduction(p.run, d.observation, p.subject.flow ? `clearview flows --flow ${p.subject.flow.baseId ?? p.subject.id}${p.run.scenario ? ` --scenario ${p.run.scenario}` : ''} --observe` : `clearview capture --screen ${p.subject.id.split('|')[0]} --observe`) } : {}), unknown: [...(d.unknown ?? []), ...limits(p.run)], next: d.next ?? { action: 'states', journey: p.subject.id } };
+      return { ...head(p.run), ...d, ...(d.found ? { reproduce: reproduction(p.run, d.observation, run0(p) ? null : p.subject.flow ? `clearview flows --flow ${p.subject.flow.baseId ?? p.subject.id}${p.run.scenario ? ` --scenario ${p.run.scenario}` : ''} --observe` : `clearview capture --screen ${p.subject.id.split('|')[0]} --observe`) } : {}), unknown: [...(d.unknown ?? []), ...limits(p.run)], next: d.next ?? { action: 'states', journey: p.subject.id } };
     },
     compare(args = {}) {
       const side = (ref) => { const [run, n] = String(ref ?? '').split('#'); const value = readRun(outDir, run); return value && (!n || value.observations[Number(n) - 1]) ? { run: value, n: n ? Number(n) : null } : null; };

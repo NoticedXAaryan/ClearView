@@ -68,5 +68,10 @@
   "bugs": {
     "url": "https://github.com/NoticedXAaryan/ClearView/issues"
   },
-  "types": "src/index.d.ts"
+  "types": "src/index.d.ts",
+  "devDependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vue": "^3.5.47"
+  }
 }

@@ -6,10 +6,19 @@ import { sleep } from '../util/common.mjs';
 import { attachFixtures } from './simulation.mjs';
 
 export async function launch(config) {
-  const { chromium } = await import('playwright');
+  const playwright = await import('playwright');
+  const engine = config.browser.engine ?? 'chromium';
+  if (!['chromium', 'firefox', 'webkit'].includes(engine)) throw new Error('browser.engine must be chromium, firefox or webkit.');
+  const { chromium } = playwright;
   const opts = { headless: config.browser.headless !== false, args: config.browser.args ?? [] };
   if (config.browser.channel) opts.channel = config.browser.channel;
   if (config.browser.executablePath) opts.executablePath = config.browser.executablePath;
+  if (engine !== 'chromium') {
+    try { return await playwright[engine].launch(opts); } catch (error) {
+      if (/Executable doesn't exist|playwright install/i.test(error.message)) throw new Error(`${engine === 'webkit' ? 'WebKit' : 'Firefox'} is not installed. Run: npx playwright install ${engine}. Source questions and saved recordings still work.`);
+      throw error;
+    }
+  }
   try {
     return await chromium.launch(opts);
   } catch (error) {
@@ -26,7 +35,7 @@ export function contextOptions(config, deviceName, extra = {}) {
   if (!d) throw new Error(`Unknown device "${deviceName}". Known: ${Object.keys(config.devices).join(', ')}`);
   const { viewport, screen, deviceScaleFactor, isMobile, hasTouch, userAgent, colorScheme, locale, timezoneId } = d;
   return {
-    viewport, screen, deviceScaleFactor, isMobile, hasTouch, userAgent,
+    viewport, screen, deviceScaleFactor, ...(config.browser?.engine === 'firefox' ? {} : { isMobile }), hasTouch, userAgent,
     colorScheme: colorScheme ?? config.capture.colorScheme,
     locale: locale ?? config.capture.locale,
     timezoneId: timezoneId ?? config.capture.timezoneId,
@@ -125,4 +134,12 @@ export function videoSupport(browser, dir) {
     }
   })());
   return videoChecks.get(browser);
+}
+
+/** Attach to a test app that already runs with a debugging port, such as an Electron or WebView2 test build. This computer only. */
+export async function attachTo(address) {
+  const url = new URL(address);
+  if (!['http:', 'ws:'].includes(url.protocol) || !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('Attach only to an address on this computer, for example http://127.0.0.1:9222.');
+  const { chromium } = await import('playwright');
+  try { return await chromium.connectOverCDP(address, { timeout: 5000 }); } catch { throw new Error(`Nothing is accepting a debugging connection at ${url.host}. Start the test app with --remote-debugging-port=${url.port || 9222}.`); }
 }
