@@ -91,3 +91,23 @@ Home shows a list of work with the evidence for the selected row. The alternativ
 ## 022 — Writers take turns
 
 Review changes run inside one lock: read, change, check, publish, refresh Markdown. Replacing a file atomically does not stop two writers from losing each other's work. The lock is a file in the review folder, so it covers every process that shares that folder and nothing beyond it. A lock left by a process that no longer exists is removed. Claims expire after two hours by default and are never taken over without an explicit request.
+
+## 023 — A state is not an address
+
+A screen holds states, a state has observations, and an observation has elements. The state ID hashes visible structure, and a second ID uses only declared markers so that layout changes do not split a named state. Elements carry how they were identified: key, unique name or this run only. Identity is never guessed across runs. Screenshots are checked against the page signature before and after, because a late image filed under an earlier state is worse than none. Recordings are separate files loaded on demand. Rollback: remove `observe` and delete `.clearview/states/`.
+
+## 024 — Watch from inside the page, passively
+
+One serialised function watches mutations and reads roles, names, geometry and build hints. Chromium's own tree would have been richer but ties recording to one engine. The same function ran in Chromium, Firefox and WebKit. Names and keys in covered regions stay in the page. An action is called a cause only within the same browser task. Trade-off: a page that is slow to read skips re-reading when nothing was reported as changed, so a change made only by an external style sheet is seen at the next event.
+
+## 025 — Imported screens share records, not claims
+
+Native trees use the same records as browser runs and are always labelled as imported. Reading a UI Automator file does not show that an Android app was run. `src/platform/capabilities.mjs` is the only list of support claims, and a test keeps the public page in step with it.
+
+## 026 — Scan off the server thread
+
+Linking paused a server for 609 ms at 10,000 files and 2.3 s at 50,000. Servers now scan projects above 2,000 files in a worker, with pauses of 20 ms and 203 ms. The CLI still scans in place. Results are identical because both use the same function.
+
+## 027 — React and Vue for tests only
+
+`react`, `react-dom` and `vue` (MIT) are development dependencies. They prove hydration, portals and source hints against the real libraries. Nothing is added to the published package.

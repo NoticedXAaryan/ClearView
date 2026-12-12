@@ -6,6 +6,10 @@
 - **Project index** (`test/project.test.mjs`) compares the checked-in `test/fixtures/shop` workspace with hand-written expected answers. Do not copy detector output into expectations.
 - **Workspace** (`test/workspace-ui.test.mjs`) runs in Chromium: first run without a config, evidence, states, a false fix, and every view at 1440, 390 and 320 px with axe.
 - **Claims** (`test/claims.test.mjs`) races real processes on one review folder.
+- **States** (`test/states.test.mjs`, `test/states-ui.test.mjs`, `test/coverage.test.mjs`) compare recordings with hand-written truth in `examples/service-desk/expected-states.json`. Sentinel values must appear on no surface.
+- **Engines** (`test/engines.test.mjs`) skips Firefox and WebKit when they are not installed. A skip is not a pass: say so when reporting support.
+- **Reliability** (`test/reliability.test.mjs`) holds the failures found by the independent review.
+- **Observation cost** `node scripts/bench-states.mjs` compares the same clicks with recording off and on. It is not part of CI.
 - **Scale** `node scripts/bench-project.mjs 1000 10000 50000` prints timings, memory and answer sizes. It is not part of CI.
 - **Fixtures** live in `test/fixtures/` and are excluded from lint. Fixture secrets are deliberately fake and tests assert they never appear in output.
 - **Lint** (`scripts/lint.mjs`): `node --check` on every file, control characters (scripted edits once turned `\b` into a backspace), stray `debugger`, the old project name.

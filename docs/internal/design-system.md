@@ -23,3 +23,4 @@ The gallery uses plain browser CSS and JavaScript in `src/gallery/client/`. The 
 - Agent board supports board and list layouts. Integration setup and routing have a dedicated view. The note composer shows the recommended owner and gives the user a direct override.
 - Journeys links recording and request tabs through a shared step selector. Request rows show timing, method, route and outcome. Backend phases and setting locations open on demand.
 - Respect visible focus, explicit theme overrides and reduced-motion preferences. Theme is applied before the first paint and persists in `localStorage`.
+- States reads left to right as a strip, with one image below it and facts beside it. Say what was seen first, then what is uncertain, in text rather than a tooltip. Candidates never look like confirmed sources. The element list is the keyboard route to everything the image offers by pointing.

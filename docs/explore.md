@@ -23,6 +23,8 @@ The second command prints the files that use the button, the apps they belong to
 | What an app needs before it runs | `clearview project runbook <app>` (`--check` connects to local addresses) |
 | Which guide is out of date | `clearview project docs` |
 | What changed since a scan | `clearview project changes --since <snapshot>` |
+| What went wrong in a recording | `clearview project diagnose <journey>` |
+| Which states and controls it showed | `clearview project states <journey>`, `elements`, `transitions`, `compare` |
 
 Add `--root <dir>` to read another folder, `--json` for a script, and `--budget <tokens>` to limit the answer. `clearview project help` lists everything. The first question scans the project for you. Later scans read only changed files.
 
@@ -43,6 +45,16 @@ Every connection says what it rests on:
 **Not known** lists what Clear View could not work out, such as an import chosen at run time. Nothing listed as used does not prove that a file is unused. Plugins and config files can load it without an import.
 
 A query in source shows that code may read a table. A database driver shows only that an app can connect.
+
+## How current is the answer
+
+`impact` reads changed files first. Other questions answer from the saved index and say when it was made. If a saved index has no match, Clear View checks the current files before saying so.
+
+- `--saved` answers at once from the saved index.
+- `--refresh` reads the current files first.
+- `--snapshot <id>` asks an older index.
+
+An answer marked **provisional** was given while the project was still being read. Long answers give a cursor. Following it continues the same answer and never skips a result.
 
 ## Fix a wrong detection
 

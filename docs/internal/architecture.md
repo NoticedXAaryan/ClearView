@@ -69,11 +69,17 @@ Note: `{ id, screen | flow+step, device, x, y | box: { x, y, w, h }, text, autho
 - `capture/browser.mjs`: launches Chromium (falls back to installed Chrome), builds contexts per device, signs in (form, script, storageState) with one retry.
 - `capture/checks.mjs` + `analyze/page.mjs`: findings from the response, DOM, console, network, Performance API and axe-core.
 - `capture/flows.mjs`: runs user flows with `step`, `click` and `openPage`, records video and stores step times. `capture/journey-trace.mjs` attaches action and same-origin request metadata to each step.
+- `capture/observe/page.mjs` is serialised into the page and may use nothing outside its own body. `recorder.mjs` turns its messages into states, observations, elements and transitions, and writes `.clearview/states/<run>.js`. `import.mjs` writes the same shape from native trees.
+- `capture/privacy.mjs`: the one place that cleans addresses and labels and decides when video is allowed.
+- `project/states.mjs`: answers about recordings, shared by the CLI, the server and MCP. They work without a source index.
+- `project/scan-worker.mjs`: large scans for long-lived servers.
+- `platform/capabilities.mjs`: the only list of support claims.
 - `agents/tasks.mjs`: routing, roster, state transitions, asset follow-ups and `taskBrief`. The gallery receives the same note patterns and resolves owners against the same roster.
 - `agents/mcp.mjs`: JSON-RPC 2.0 over stdio, protocol `2025-06-18`, tools only.
 - `analyze/audit.mjs`: scores, security, secrets (`git ls-files`), dependency audit (pnpm/npm/yarn), broken links (never follows sign-out links).
 - `map/db/*`: every reader returns the shared model in `model.mjs`; `map/infra.mjs` builds a graph of nodes/edges/env names and renders Mermaid.
 - `gallery/build.mjs`: writes `data.js` (`window.CLEARVIEW = …`, safely inlined) and copies client assets; `gallery/client/app.js` renders everything with a tiny `h()` helper.
+- `gallery/client/states.js` holds the States view and element inspector, and loads one recording at a time.
 - `gallery/client/workspace.js` holds Home, search, Explore, evidence, comparison and Documents. `app.js` keeps the router, capture, journeys and tasks, and passes its helpers in.
 - `review/server.mjs`: static files, notes, routing and one-screen captures. The server uses a host allow-list and checks request origins before writes. Media routes use path containment and support video ranges.
 - `plugins.mjs`: loads plugin modules/objects, runs hooks, exposes plugin commands.

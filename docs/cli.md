@@ -12,9 +12,12 @@ Run `clearview help` for the short version. All commands accept `-c, --config <f
 | `clearview up [--no-serve] [--no-deps]` | Capture, journeys, map, audit, build, then serve. |
 | `clearview doctor` | Check config, browser, that apps answer, and that credentials resolve. |
 | `clearview discover [--json]` | List routes found in code and the screens that will be captured. |
-| `clearview capture [--app id] [--device name] [--only regex] [--scenario name\|all]` | Screenshot pages with checks. `--scenario` uses a named sample state. |
+| `clearview capture [--app id] [--device name] [--only regex] [--scenario name\|all] [--observe]` | Screenshot pages with checks. `--observe` also records states. `--scenario` uses a named sample state. |
 | `clearview devices [--json]` | List additional presets and their viewport dimensions. |
-| `clearview flows [--flow name] [--scenario name] [--check]` | Run journeys. `--check` exits nonzero when an expectation is not met. |
+| `clearview flows [--flow name] [--scenario name] [--check] [--observe]` | Run journeys. `--observe` records every state behind the address. See [One address, many states](states.md). `--check` exits nonzero when an expectation is not met. |
+| `clearview observe "<name>" --connect <address> [--app id] [--seconds 300]` | Watch a running test app on this computer. Presses nothing. |
+| `clearview import-view <file> [--png image] [--scale n] [--app id] [--text name]` | Add a screen from Android, iOS or a desktop toolkit. See [Compatibility](compatibility.md). |
+| `clearview capabilities [--json]` | What is verified where, and what this computer can do now. |
 | `clearview trace "<journey>" [--json]` | Read actions, request metadata and available backend phases for a recorded journey. |
 | `clearview settings [--only <name>] [--json]` | Find environment variable names, declarations and uses from the infrastructure map. |
 | `clearview map` | Databases and infrastructure. |

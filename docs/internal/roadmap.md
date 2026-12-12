@@ -2,7 +2,7 @@
 
 Updated 12 December 2026: understanding an unfamiliar project now comes before the review pilot. The source index, evidence path, sample states, safe claims and local guides are built and covered by tests. No outside developer has used them yet.
 
-Next, in order: run the pilot below on the new first run; move linking off the main thread if large repositories feel slow; read Vue and Svelte templates; add routers by how often real projects need them (Nuxt, SvelteKit, Astro, Remix); resolve dependency graphs for one ecosystem besides Node.
+Next, in order: run the pilot below on the new first run; run the browser suite on Linux and macOS; try an Android emulator and an Electron test build; read Angular and Astro templates; add routers by how often real projects need them (Nuxt, SvelteKit, Astro, Remix); resolve dependency graphs for one ecosystem besides Node.
 
 Proposed sequence from 2 December 2026. Timing assumes one maintainer and access to six pilot developers. Use the exit criteria to decide when to proceed. The [product plan](product-plan.md) defines the release and the [market review](market-review.md) explains the trade-offs.
 

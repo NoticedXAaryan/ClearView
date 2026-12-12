@@ -37,6 +37,15 @@ clearview serve
 
 This works in any folder before setup. It reads files locally and runs nothing from the project. See [Understand a project](docs/explore.md).
 
+## See every state behind one address
+
+```bash
+node bin/clearview.mjs flows --observe --flow "Fail and retry" --scenario busy -c examples/service-desk/clearview.config.mjs
+node bin/clearview.mjs project diagnose fail-and-retry--busy --query continue -c examples/service-desk/clearview.config.mjs
+```
+
+The answer names the control, the state it was pressed in, the failed request, what changed and the next check. See [One address, many states](docs/states.md) and [what is verified on which platform](docs/compatibility.md).
+
 ## Review your own app
 
 Start your app. In its project folder, install the release and its matching browser tooling, then capture your first review.
@@ -71,6 +80,7 @@ For Android, open a screen on an authorized emulator or phone and run `clearview
 
 | | |
 |---|---|
+| **States** | One address can hold a form, a dialog, an error and a retry. See each one, what led to it and which control was pressed. [How it works](docs/states.md) |
 | **Evidence path** | Follow a failed step from the screen to the request, handler and table. A missing link is shown as missing. |
 | **Documents** | Read the project's own guides and see which instructions no longer match the source. |
 | **Screens** | A picture of every page on every device, found automatically from your code (Next.js, React Router) plus any screens you list. Signs in with test accounts you provide. |

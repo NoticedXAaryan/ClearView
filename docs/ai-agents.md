@@ -58,6 +58,8 @@ args = ["exec", "clearview", "mcp", "-c", "/full/path/to/clearview.config.mjs"]
 
 For questions about the code, use `clearview_project`. It is read-only, cites `path:line`, lists what is unknown and keeps each answer within a token budget. `clearview_rescan` refreshes the index after edits. `clearview_claim` claims, renews or releases one task.
 
+For a recorded failure, start with `op: "diagnose"` and the journey name. It returns the control, the state it was pressed in, what changed, the request and the next check, usually in under 600 tokens. `states`, `elements`, `transitions` and `compare` go further. These work without a source index. Treat `sourceCandidates` as leads: only `source` is confirmed. To follow a list, pass `nextCursor` back as `cursor`.
+
 Other tools: `clearview_overview`, `clearview_find_screen`, `clearview_screen_findings`, `clearview_list_tasks`, `clearview_next_task`, `clearview_task_brief`, `clearview_complete_task`, `clearview_reply`, `clearview_add_note`, `clearview_health`.
 
 Use `clearview_journey_trace` to inspect a recorded click and request timing. Use `clearview_project_settings` to locate environment variable names in the project. The same metadata is available from `clearview trace` and `clearview settings`.

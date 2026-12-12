@@ -83,6 +83,14 @@ Clear View records document and API requests to the app while a scripted journey
 
 Backend phases are optional. Allow-list phase names with `trace.phases` and have the app emit timings such as `Server-Timing: database;dur=12.5, render;dur=4.2`. Clear View saves the selected names and durations. Set `trace: false` to turn off collection for a journey. [Server-Timing syntax and options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Server-Timing)
 
+Set `observe: true` on a journey or an app to record every state behind its address. `observe` also takes options, and a step can expect a state with `{ state: 'done', withinMs: 5000 }`. See [One address, many states](states.md).
+
+`step` also takes `ready` (a selector that must be visible first), `readyMs` and `mask`. A page that keeps changing until the limit is marked as unsettled.
+
+`video: true` records when a video tool is available and says so when it is not. Use `video: 'required'` to stop before the journey starts instead. Video is turned off when private regions are configured, because a region can move between frames. Set `allowUnmaskedVideo: true` on the journey only if the recording is safe to keep.
+
+`browser: { engine: 'firefox' }` chooses another installed browser. See [Compatibility](compatibility.md).
+
 ## Source index
 
 ```js

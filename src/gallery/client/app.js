@@ -400,7 +400,7 @@
       [shot?.mode === 'fixture' ? null : h('a', { class: 'btn live-link', href: screen.url, target: '_blank', rel: 'noreferrer' }, icon('ext'), 'Open live page'),
         h('button', { class: 'btn primary', 'data-focus': 'add-note', onclick: () => openComposer(target, shot?.file) }, icon('plus'), 'Add note')]);
     const toolbar = h('div', { class: 'preview-toolbar' },
-      tabs('Screen view', [['capture', 'Capture'], ['states', 'States'], ...(native ? [] : [['compare', 'Compare']]), ['checks', 'Checks']], tab, 'screen-content', (screenTab) => go({ screenTab })),
+      tabs('Screen view', [['capture', 'Capture'], ...(native ? [] : [['compare', 'Compare']]), ['checks', 'Checks'], ['states', 'States']], tab, 'screen-content', (screenTab) => go({ screenTab })),
       h('span', { class: 'grow' }),
       count ? h('a', { class: 'btn preview-notes', href: '#page-notes', onclick: (e) => { e.preventDefault(); document.getElementById('page-notes').focus(); } }, plural(count, 'note')) : null,
       screens.length > 1 ? h('div', { class: 'pager', role: 'group', 'aria-label': 'Browse pages' },
@@ -923,7 +923,7 @@
       if (f.video && st.t == null) right.append(h('p', { class: 'sub' }, 'This step was captured on a separate page. The video follows the primary page.'));
       if (st.file) right.append(shotView(st.file, `${f.name} step ${st.n}`, target, D.deviceInfo?.[st.device]?.category === 'Phone'));
     }
-    inner.append(tabs('Journey view', [['recording', 'Recording'], ['states', 'States'], ['requests', 'Requests'], ['evidence', 'Evidence'], ['runs', 'Outline and runs']], S.flowTab, 'journey-content', (flowTab) => go({ flowTab })));
+    inner.append(tabs('Journey view', [['recording', 'Recording'], ['requests', 'Requests'], ['states', 'States'], ['evidence', 'Evidence'], ['runs', 'Outline and runs']], S.flowTab, 'journey-content', (flowTab) => go({ flowTab })));
     if (S.flowTab !== 'states') inner.append(h('div', { class: 'film', role: 'group', 'aria-label': 'Journey steps' }, f.steps.map((s, i) => h('button', {
       'aria-current': String(i === S.step), 'data-focus': 'step-' + i, onclick: () => go({ step: i, request: 0, observation: null, element: null }),
     }, s.file ? h('img', { src: s.file, alt: '', loading: 'lazy' }) : null, h('span', {}, `${s.n}. ${s.name}`)))));

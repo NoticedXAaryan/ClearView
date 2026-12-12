@@ -89,15 +89,17 @@ async function publish(ctx, snapshot, facts, stats, startedAt, inputs) {
   const target = path.join(ctx.dir, snapshot.snapshot);
   const staging = path.join(ctx.dir, `.staging-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   const exists = () => !!open(ctx, snapshot.snapshot);
+  const stage = () => {
+    fs.mkdirSync(staging);
+    fs.writeFileSync(path.join(staging, 'index.json'), JSON.stringify(snapshot));
+    fs.writeFileSync(path.join(staging, 'facts.json'), JSON.stringify({ parserVersion: PARSER_VERSION, facts: Object.fromEntries(facts) }));
+  };
   try {
-    if (!exists()) {
-      fs.mkdirSync(staging);
-      fs.writeFileSync(path.join(staging, 'index.json'), JSON.stringify(snapshot));
-      fs.writeFileSync(path.join(staging, 'facts.json'), JSON.stringify({ parserVersion: PARSER_VERSION, facts: Object.fromEntries(facts) }));
-    }
+    if (!exists()) stage();
     await withPublisher(ctx.dir, () => {
       // The ID is the content, so a generation that already exists is kept and never rewritten under a reader.
-      if (!exists()) { fs.rmSync(target, { recursive: true, force: true, maxRetries: 5 }); fs.renameSync(staging, target); }
+      // It may have been there a moment ago and been rotated out by another publisher, so stage it now if needed.
+      if (!exists()) { if (!fs.existsSync(staging)) stage(); fs.rmSync(target, { recursive: true, force: true, maxRetries: 5 }); fs.renameSync(staging, target); }
       const previous = readJson(pointer(ctx.dir), null);
       // A slow scan that started earlier must not replace a newer result.
       if (previous?.startedAt > startedAt && open(ctx, previous.snapshot)) return;

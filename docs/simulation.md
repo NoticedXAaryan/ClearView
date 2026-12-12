@@ -60,6 +60,8 @@ Requests are checked on the step's page, within the app origin, since the previo
 
 For an OpenAPI document with inline operations, provide `app.openapi` as its parsed object. Reference an operation with `{ label: 'Queue returned', operationId: 'readQueue', status: 200 }`. Paths with whole-segment `{id}` parameters map to route patterns. Use the actual app-relative path, including any API prefix. By default the check accepts declared statuses, status classes or a declared default. Supply an explicit success status when the operation also declares error responses. Checks cover method, route, completion and response status. Add `contract: true` to compare the response with the JSON schema declared for that status. Only field names and types are kept. One response without a field does not prove that the field was removed. External references and server variables require your project's own contract tests.
 
+To check which state is showing, use `{ state: 'choices' }` with `observe` on. See [One address, many states](states.md).
+
 ## Read the measurements
 
 For a live backend that reports `Server-Timing`, add a phase name to `flow.trace.phases` and use `{ label: 'Queue lookup completed', request: { route: '/api/queue' }, phase: 'lookup', maxMs: 250 }`. Omit the budget to check observation alone. The check uses the server's own reported phase duration. A missing header or unavailable duration stays unverified. The live sign-up example checks its backend lookup this way.

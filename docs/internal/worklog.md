@@ -2,6 +2,15 @@
 
 Newest first. Start an entry when you begin (what and why); close it when you finish (what changed, how it was verified, what is left).
 
+## 2026-12-13 — states behind one address
+
+- Fixed the reliability findings from the review first, each with a test that failed before the fix. Then added state recording, the element inspector, transitions, diagnosis, comparison, browser engines, attach, screen imports and a compatibility list. See decisions 023 to 027.
+- Truth set: 16 checkpoints, 0 missed, 0 false splits, one unreachable state never reported. The set is small and synthetic.
+- Found by measuring: reading a 10,000-node page took 220 ms because of a sibling count that grew with the square of the page; it now takes 13 ms. Clicks after the recording limit were reported as doing nothing. Keys inside covered regions were saved.
+- Firefox and WebKit passed the one-address, screenshot and history test once on Windows with separately downloaded builds. The normal suite skips them when they are not installed.
+- Full `pnpm run ci` passed: 128 tests passed, 2 skipped. The packed release ran with only its declared dependencies linked in. A clean registry install of this build was not run. CI first caught a scan race between processes and a tab order that changed an existing keyboard path; both were fixed.
+- Not verified: browsers on Linux (system libraries were missing), macOS, real phones or emulators, Electron, WebView2, Flutter, a screen reader, and any outside developer.
+
 ## 2026-12-12 — state-aware capture planning
 
 - Started a local-only assessment of same-page changes, element identity and cross-platform coverage for the next implementation brief.

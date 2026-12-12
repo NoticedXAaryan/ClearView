@@ -4,6 +4,17 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 ## Unreleased
 
+- Added state recording: `flows --observe`, `capture --observe` and `observe` in the config keep every state behind one address, with its controls, images and what led to it. See [docs/states.md](docs/states.md).
+- Added a States view with an element inspector, notes that stay with a control, and comparison with an earlier recording.
+- Added `project diagnose`, `states`, `elements`, `transitions` and `compare`, with the same answers in the CLI, the gallery and MCP.
+- Added `browser.engine` for Firefox and WebKit, `observe --connect` to watch a running test app, `import-view` for Android, iOS and desktop screens, and `clearview capabilities`.
+- Added `{ state, withinMs }` expectations and `ready`, `readyMs` and `mask` for steps.
+- Added `--saved`, `--refresh` and `--snapshot` to project questions. `impact` now reads changed files first.
+- Changed `video: true`: a missing video tool no longer stops a journey. Use `video: 'required'` for the old behaviour. Video is off when private regions are configured.
+- Changed large scans in `serve` and `mcp` to run on another thread.
+- Fixed pages of results that skipped items, answers that exceeded their budget, handlers named without a matching trace, and waits suggested for unrelated requests.
+- Fixed covered regions showing in step images and labels, and personal values in addresses.
+- Fixed simultaneous scans replacing a newer index with an older one.
 - Added `clearview scan` and `clearview project`: a local source index that answers who uses a file, what an edit can break, which test to run and how a page reaches its data. It needs no config, browser or running app.
 - Rebuilt the gallery navigation as Home, Explore, Screens, Journeys, Changes, Documents and Settings, with search on every page. Old links still work. The Overview is now Home, the Agent board is Changes, and Project map is Explore.
 - Added an evidence path from a recorded step to the handler and table, OpenAPI response checks, correlated trace import and a comparison with the last working run.
