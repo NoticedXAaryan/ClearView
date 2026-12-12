@@ -58,7 +58,7 @@ pnpm example:basic   # full run on examples/basic; open with: node bin/clearview
 - `pnpm ci` passes.
 - New behaviour has tests; UI changes were checked in a real browser in light and dark themes and at phone width.
 - Docs updated as above, worklog entry closed with what changed and what was verified.
-- No secrets, personal paths or private project details in commits (the PicoBooth example and any `examples/*-private/` folder are git-ignored for this reason).
+- No secrets, personal paths or private project details in commits (everything in `examples/` except `examples/basic/` is git-ignored for this reason).
 
 ## Using Clear View on Clear View
 

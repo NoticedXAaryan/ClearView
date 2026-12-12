@@ -49,12 +49,12 @@ Newest first. Start an entry when you begin (what and why); close it when you fi
 - Verified the gallery in Chromium at desktop and phone widths in light and dark themes with reduced motion. Used axe-core to check Pages, the note dialog, Agent board, Health, Map and Journeys. All `pnpm ci` checks passed, including the keyboard note workflow and point and area interactions.
 
 ## 2026-11-28 — 0.1.0 initial build (Claude Code)
-- Started from a PicoBooth-only prototype (`scripts/ui-gallery`: capture, booth flow, gallery, Open Design export) and generalised it into Clear View.
+- Started from a prototype built for one client project (capture, user flow, gallery, Open Design export) and generalised it into Clear View.
 - Built: config + setup, route discovery, capture with checks and measurements, journeys with video, review notes and server, task pipeline (Codex/Claude), MCP server, health audit, stress test, maps (UI, infra, DB), agent index, exports, plugins, gallery redesign (Simple mode, themes, point-and-note), docs, tests, local CI.
-- Verified: `pnpm ci` locally (lint, 23 unit tests + e2e on `examples/basic`, licence check of 131 production packages); gallery checked in Chromium at 1440×900 and phone width, light and dark; full run on PicoBooth local staging (private, not committed).
+- Verified: `pnpm ci` locally (lint, 23 unit tests + e2e on `examples/basic`, licence check of 131 production packages); gallery checked in Chromium at 1440×900 and phone width, light and dark; full run on a client project's local staging (private, not committed).
 - Left: logo and brand artwork (owner will provide from the vision in `docs/brand.md`); npm publish; GitHub Actions minutes may be limited, so CI also runs locally.
 
 ## 2026-11-28 — `expectStatus` for deliberate error pages (Claude Code)
-- Found while setting Clear View up in PicoBooth: every not-found screen was counted as broken (HTTP 404 + "not found" wording), lowering the score for correct behaviour.
+- Found while setting Clear View up in a client project: every not-found screen was counted as broken (HTTP 404 + "not found" wording), lowering the score for correct behaviour.
 - Added the `expectStatus` screen option (`src/capture/checks.mjs`, `capture.mjs`, types, `docs/configuration.md`) and `test/expect-status.test.mjs`. `pnpm test` 28/28, lint ok.
 - Link check skips a page's links to its own address (not-found pages were reported as linking to a broken page: themselves).

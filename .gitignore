@@ -15,7 +15,8 @@ clearview.secrets.json
 !**/.env.example
 
 # Private examples: real products' configs, routes, domains and notes never go public
-examples/picobooth/
+examples/*
+!examples/basic/
 examples/*-private/
 examples/basic/clearview-review/
 
