@@ -25,7 +25,7 @@ export default {
       { path: '/desk', contentType: 'text/html', body: html('yes') }, js('main.js'), js('api.js'), js('actions.js'),
       { path: '/api/requests/first', status: 503, json: { error: 'busy' }, delayMs: 120 }, { path: '/api/requests/retry', json: { ticket: 'demo' }, delayMs: 120 },
     ],
-    scenarios: { ineligible: { label: 'No desk account', visible: 'h1', fixtures: [{ path: '/desk', contentType: 'text/html', body: html('no') }] } },
+    scenarios: { busy: { label: 'Desk stays busy', fixtures: [{ path: '/api/requests/retry', status: 503, json: { error: 'busy' }, delayMs: 120 }] }, ineligible: { label: 'No desk account', visible: 'h1', fixtures: [{ path: '/desk', contentType: 'text/html', body: html('no') }] } },
   }],
   flows: [
     {

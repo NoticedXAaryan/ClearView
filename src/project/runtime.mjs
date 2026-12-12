@@ -4,6 +4,7 @@
 import { patternToRegExp } from '../discover/index.mjs';
 import { hashText } from './inventory.mjs';
 import { normalizeRoute, pathFit } from './graph.mjs';
+import { label, subjects } from './states.mjs';
 import { provenEndpoint, traceFor } from './traces.mjs';
 
 const edge = (from, to, kind, basis, extra = {}) => ({ id: 'e_' + hashText(`${from}|${to}|${kind}`).slice(0, 12), from, to, kind, basis, path: null, line: null, ...extra });
@@ -51,7 +52,7 @@ export function explainStep(flow, step) {
   return { outcome: 'failed', text: `${failed.label}: ${failed.detail}.`, next: 'Compare the saved screen with the expected result.' };
 }
 
-export function runtimeOverlay(index, manifest, traces = []) {
+export function runtimeOverlay(index, manifest, traces = [], { readRun = () => null } = {}) {
   const nodes = [], edges = [];
   const packageOf = (appId) => { const app = index.apps.find((a) => a.id === appId); return app?.dir ? index.packages.find((p) => p.dir === app.dir) : null; };
   const routeFor = (appId, pathname, pattern) => {
@@ -89,8 +90,33 @@ export function runtimeOverlay(index, manifest, traces = []) {
       }
     }
   }
+  addStates(nodes, edges, index, manifest, readRun);
   return { nodes, edges };
 }
+
+/** Named states and lasting controls from the newest run of each recording, so search can find them. */
+function addStates(nodes, edges, index, manifest, readRun) {
+  const known = new Set(nodes.map((n) => n.id));
+  for (const s of subjects(manifest).filter((x) => x.summary).slice(0, 60)) {
+    const run = readRun(s.summary.run);
+    if (!run) continue;
+    for (const state of run.states) {
+      if (known.has(state.id)) continue;
+      known.add(state.id);
+      const first = run.observations.find((o) => o.state === state.id);
+      nodes.push({ id: state.id, type: 'state', name: state.name, app: run.appId, path: null, package: null, mode: run.mode, capturedAt: run.at, recording: s.id, run: run.run, n: first.n, summary: `State "${state.name}" of ${s.name}, seen ${state.visits} time${state.visits === 1 ? '' : 's'} in a ${run.mode === 'fixture' ? 'sample-data' : 'live'} run.` });
+      const matches = (index.states ?? []).filter((c) => c.value && state.keys.includes(c.value));
+      for (const c of matches) edges.push(edge(state.id, c.id, 'mayMatch', 'inferred', { path: c.path, line: c.line, match: matches.length === 1 ? 'single' : 'ambiguous' }));
+    }
+    for (const [set, list] of Object.entries(run.sets)) for (const e of list) {
+      if (e.identity === 'instance' || !CONTROLS.has(e.role) || known.has(e.id) || e.covered) continue;
+      known.add(e.id);
+      const at = run.observations.find((o) => o.set === set);
+      nodes.push({ id: e.id, type: 'element', name: label(e), app: run.appId, path: null, package: null, mode: run.mode, recording: s.id, run: run.run, n: at.n, summary: `${e.role} "${label(e)}" in ${s.name}, state "${run.states.find((x) => x.id === at.state).name}".` });
+    }
+  }
+}
+const CONTROLS = new Set(['button', 'link', 'tab', 'menuitem', 'checkbox', 'radio', 'switch', 'combobox', 'textbox', 'searchbox']);
 
 /**
  * The evidence path for one step: Screen → Action → Request → Endpoint → Handler → Data.

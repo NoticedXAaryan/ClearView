@@ -52,7 +52,7 @@ test('the service desk shows every declared state at one address, and keeps both
   }
   const retry = readRun(config.outDir, manifest.flows[1].states.run);
   const button = (n) => retry.sets[retry.observations.find((x) => retry.states.find((s) => s.id === x.state).keys.includes(n)).set].find((e) => e.key === 'send');
-  assert.match(button('failed').name, /Try again/);
+  assert.equal(button('failed').name, 'Continue');
   assert.notEqual(button('failed').id, button('confirm').id, 'the same key in a dialog is a different control');
 });
 

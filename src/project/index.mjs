@@ -11,12 +11,15 @@ import { checkDocs, readDoc, searchDocs, suggestPatch } from './docs.mjs';
 import { runbook } from './runbook.mjs';
 import { readReports, testStatus } from './reports.mjs';
 import { investigations, readHistory, reproduction, sinceWorking, compareRuns, workflowOutline } from './history.mjs';
+import { createStateQueries } from './states.mjs';
+import { readRun } from '../capture/observe/recorder.mjs';
 import { correctTarget } from './corrections.mjs';
 import { readJson, writeJson } from '../util/common.mjs';
 
 export { projectContext, scanProject, readSnapshot } from './snapshot.mjs';
 
 const EMPTY = { screens: [], flows: [], apps: [] };
+const EMPTY_INDEX = { snapshot: null, complete: true, scannedAt: null, name: '', counts: { failed: 0, unparsedLanguages: [] }, apps: [], packages: [], targets: [], files: [], symbols: [], edges: [], declared: [], routes: [], endpoints: [], requests: [], tables: [], gaps: [], conflicts: [], workspaces: [], locks: [], deploy: [], settings: [], diagnostics: [], externals: {}, states: [], ui: [], lock: { source: [], importers: {} } };
 const stamp = (file) => { try { const s = fs.statSync(file); return `${s.mtimeMs}:${s.size}`; } catch { return '-'; } };
 const noIndex = () => ({ schemaVersion: QUERY_VERSION, error: { code: 'no-index', message: 'This project has not been scanned yet.' }, next: { action: 'scan', command: 'clearview scan' } });
 
@@ -35,6 +38,11 @@ export const OPERATIONS = {
   step: 'Evidence path for one recorded step, from screen to data. (journey, step)',
   investigate: 'Grouped failures with the first useful step, or one group by ID. (id)',
   working: 'Last working run compared with the first failing one. (journey)',
+  diagnose: 'What went wrong in a recording: the control, the state, what changed, whether a request failed, and the next check. (journey or screen, query)',
+  states: 'Recorded states of a journey or screen, or one state by name or number. Several states can share one address. (journey, screen, run, state)',
+  elements: 'Controls and content in a state, or one element with its source, history and effect. (journey, state or observation, query, element)',
+  transitions: 'How a recording moved between states, with requests in time order. (journey)',
+  compare: 'Two recordings or two observations: added, removed and changed controls. (journey, or from and to as run#observation)',
   runbook: 'What an app needs before it runs, and the next thing to fix. (target, check)',
   docs: 'Project guides and stale instructions, one guide, or a search. (path, query)',
   tests: 'Imported test results with the cheapest rerun.',
@@ -54,7 +62,7 @@ export function openProject(config, { root, tasks = () => [] } = {}) {
     if (cache?.key === key) return cache.q;
     const index = cache?.indexKey === key.split('|')[0] ? cache.index : readSnapshot(ctx);
     if (!index) return null;
-    const q = createQueries(index, { overlay: runtimeOverlay(index, manifest(), loadTraces(ctx.outDir)), tasks: tasks(), previous: formerUsers({ *[Symbol.iterator]() { yield* older(); } }) });
+    const q = createQueries(index, { overlay: runtimeOverlay(index, manifest(), loadTraces(ctx.outDir), { readRun: (run) => readRun(ctx.outDir, run) }), tasks: tasks(), previous: formerUsers({ *[Symbol.iterator]() { yield* older(); } }) });
     cache = { key, indexKey: key.split('|')[0], index, q };
     return q;
   }
@@ -106,7 +114,18 @@ export function openProject(config, { root, tasks = () => [] } = {}) {
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(false), wait); });
     try { return await Promise.race([scanProject(ctx).then(() => true, () => false), late]); } finally { clearTimeout(timer); }
   }
+  /** State questions work from recordings alone; the source index only adds locations. */
+  function stateQueries() {
+    const q = queries() ?? createQueries(EMPTY_INDEX);
+    return createStateQueries({ outDir: ctx.outDir, root: ctx.root, manifest: manifest(), index: q.index === EMPTY_INDEX ? null : q.index, paged: q.paged, base: q.base });
+  }
+  const sized = (value, budget) => (value.error ? value : fit(value, budget, ['boundaries', 'contains', 'history', 'candidates', 'inside', 'source', 'leads']));
   const withoutIndex = {
+    states: (a) => { const v = stateQueries().states(a); return a.state != null ? sized(v, a.budget) : v; },
+    elements: (a) => { const v = stateQueries().elements(a); return a.element ? sized(v, a.budget) : v; },
+    transitions: (a) => stateQueries().transitions(a),
+    diagnose(a) { const v = stateQueries().diagnose(a); if (v.changed && a.budget) for (const k of ['added', 'removed', 'changed']) v.changed[k] = v.changed[k].slice(0, 6); return sized(v, a.budget); },
+    compare: (a) => stateQueries().compare(a),
     investigate(a) {
       const groups = investigations(manifest(), readHistory(ctx.outDir));
       if (a.id) { const g = groups.find((x) => x.id === a.id); return g ? { schemaVersion: QUERY_VERSION, ...g, reproduce: reproduction(g, config) } : { schemaVersion: QUERY_VERSION, error: { code: 'not-found', message: 'This finding is no longer in the latest results.' } }; }

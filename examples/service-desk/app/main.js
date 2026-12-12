@@ -28,14 +28,14 @@ function screenFor({ status, topic, eligible }) {
 const Start = () => el('section', {}, el('h1', {}, 'Service desk'), el('button', { 'data-cv-key': 'begin', onclick: () => { go('loading'); setTimeout(() => go('choices'), 180); } }, 'Begin'));
 const Progress = (label) => el('section', { 'aria-busy': 'true' }, el('h1', {}, label), el('p', { role: 'status' }, 'One moment'));
 const Ineligible = () => el('section', {}, el('h1', {}, 'Choose a topic'), el('p', { role: 'status' }, 'Ask a colleague with a desk account'), el('button', { 'data-cv-key': 'call' }, 'Call reception'));
-const Choices = () => el('section', {}, el('h1', {}, 'Choose a topic'), el('ul', {}, ...TOPICS.map(([id, name]) => el('li', { 'data-cv-item': id }, el('button', { 'data-cv-key': 'open', 'data-cv-source': 'app/main.js:36', 'aria-label': `Open ${name}`, onclick: () => go('details', { topic: id }) }, icon('M4 10h12M11 5l5 5-5 5'), ` ${name}`)))));
+const Choices = () => el('section', {}, el('h1', {}, 'Choose a topic'), el('ul', {}, ...TOPICS.map(([id, name]) => el('li', { 'data-cv-item': id }, el('button', { 'data-cv-key': 'open', 'data-cv-source': 'app/main.js:31', 'aria-label': `Open ${name}`, onclick: () => go('details', { topic: id }) }, icon('M4 10h12M11 5l5 5-5 5'), ` ${name}`)))));
 function Details(topic) {
   const send = el('button', { 'data-cv-key': 'continue', disabled: true, onclick: () => confirm(topic) }, 'Continue');
   const agree = el('input', { type: 'checkbox', id: 'agree', onchange: (e) => { send.disabled = !e.target.checked; } });
   return el('section', {}, el('h1', {}, 'Describe the problem'), el('label', { for: 'note' }, 'What happened?'), el('textarea', { id: 'note' }), el('p', {}, agree, el('label', { for: 'agree' }, 'Share this with the desk team')), send, el('button', { 'data-cv-key': 'back', onclick: () => go('choices') }, 'Back'));
 }
 function confirm(topic) {
-  const dialog = el('dialog', { 'aria-label': 'Send this request?', 'data-cv-state': 'confirm' }, el('h2', {}, 'Send this request?'), el('button', { 'data-cv-key': 'send', onclick: () => { dialog.remove(); send(); } }, 'Send'), el('button', { 'data-cv-key': 'cancel', onclick: () => dialog.remove() }, 'Cancel'));
+  const dialog = el('dialog', { 'aria-label': 'Send this request?', 'data-cv-state': 'confirm' }, el('h2', {}, 'Send this request?'), el('button', { 'data-cv-key': 'send', onclick: () => { dialog.remove(); send(); } }, 'Continue'), el('button', { 'data-cv-key': 'cancel', onclick: () => dialog.remove() }, 'Cancel'));
   root.append(dialog);
   dialog.showModal();
 }
@@ -43,7 +43,7 @@ async function send() {
   go('sending', { attempts: desk.attempts + 1 });
   try { await requestHelp(desk.attempts); go('countdown'); } catch { go('failed'); }
 }
-const Failed = () => el('section', {}, el('h1', {}, 'That did not work'), el('p', { role: 'alert' }, 'The desk did not answer. Nothing was sent.'), el('button', { 'data-cv-key': 'send', onclick: send }, 'Try again'));
+const Failed = () => el('section', {}, el('h1', {}, 'That did not work'), el('p', { role: 'alert' }, 'The desk did not answer. Nothing was sent.'), el('button', { 'data-cv-key': 'send', onclick: send }, 'Continue'));
 function Countdown() {
   const left = el('span', {}, '3.0');
   const began = performance.now();

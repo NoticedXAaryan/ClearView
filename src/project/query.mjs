@@ -4,7 +4,7 @@ import { hashText } from './inventory.mjs';
 import { dirOf } from './packages.mjs';
 
 export const QUERY_VERSION = 1;
-const FLOW = new Set(['renders', 'wrappedBy', 'references', 'sends', 'mayReach', 'reached', 'handledBy', 'guardedBy', 'mayRead', 'mayWrite', 'shows', 'ran', 'called']);
+const FLOW = new Set(['renders', 'wrappedBy', 'references', 'sends', 'mayReach', 'reached', 'handledBy', 'guardedBy', 'mayRead', 'mayWrite', 'shows', 'ran', 'called', 'mayMatch']);
 const USE = new Set(['imports', 'uses', 'reexports', 'references']);
 export const BASIS_WORDS = {
   declared: 'Declared in a manifest', static: 'Read from source', convention: 'Matched by file convention', inferred: 'Likely, not confirmed',
@@ -64,6 +64,7 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
   for (const e of index.endpoints) nodes.set(e.id, { ...e, type: 'endpoint', name: `${e.method} ${e.route}` });
   for (const r of index.requests) nodes.set(r.id, { ...r, type: 'request', name: `${r.method} ${r.route}`, package: files.get(r.path)?.owner });
   for (const t of index.tables) nodes.set(t.id, { ...t, type: 'table', package: t.path ? files.get(t.path)?.owner : null });
+  for (const c of index.states ?? []) nodes.set(c.id, { ...c, type: 'candidate', name: c.value ?? c.shows ?? c.kind, package: files.get(c.path)?.owner });
   for (const n of overlay.nodes) nodes.set(n.id, n);
   for (const t of tasks) nodes.set(`task:${t.id}`, { id: `task:${t.id}`, type: 'task', name: t.text.split('\n')[0].slice(0, 100), path: null, state: t.state, owner: t.owner, package: null });
   const out = new Map(), into = new Map();
@@ -133,7 +134,7 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
   // ---------- find ----------
   let searchable;
   const entries = () => searchable ??= [...nodes.values()].filter((n) => n.type !== 'symbol' || n.kind !== 'value' || n.exported).map((n) => ({ n, name: String(n.name ?? '').toLowerCase(), text: `${n.name} ${n.path ?? ''} ${n.id} ${n.heading ?? ''}`.toLowerCase() }));
-  const TYPE_WEIGHT = { package: 9, target: 8, screen: 8, route: 7, endpoint: 7, journey: 6, step: 4, table: 6, task: 5, symbol: 4, file: 3, request: 2 };
+  const TYPE_WEIGHT = { package: 9, target: 8, screen: 8, route: 7, endpoint: 7, journey: 6, step: 4, table: 6, task: 5, symbol: 4, file: 3, request: 2, state: 6, element: 5, candidate: 3 };
   function match(query, { kind, scope }) {
     const wanted = tokens(query);
     const phrase = String(query).trim().toLowerCase();
@@ -154,7 +155,7 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
     }
     return hits.sort((a, b) => b.score - a.score || (a.n.id < b.n.id ? -1 : 1));
   }
-  const brief = (n) => ({ id: n.id, kind: n.type === 'file' ? n.category : n.type, name: n.name, at: at(n.path, n.line), ...(n.package && packages.get(n.package)?.name ? { package: packages.get(n.package).name } : {}), ...(n.mode ? { mode: n.mode } : {}), ...(n.state ? { state: n.state } : {}) });
+  const brief = (n) => ({ id: n.id, kind: n.type === 'file' ? n.category : n.type, name: n.name, at: at(n.path, n.line), ...(n.package && packages.get(n.package)?.name ? { package: packages.get(n.package).name } : {}), ...(n.mode ? { mode: n.mode } : {}), ...(n.state ? { state: n.state } : {}), ...(n.recording ? { recording: n.recording, observation: n.n } : {}) });
   function find({ query, kind, scope: wanted, limit = 10, cursor, budget, guides = [] } = {}) {
     if (typeof query !== 'string' || !query.trim()) return problem('missing-query', 'Add a name, route, path or word to find.');
     if (query.length > 300) return problem('query-too-long', 'Use at most 300 characters.');
@@ -259,6 +260,7 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
   const gapText = (g) => ({ 'dynamic-import': 'An import is chosen at run time', 'dynamic-request': 'A request address is built at run time', 'dynamic-route': 'A route path is built at run time', 'dynamic-alias': 'An import alias is computed', 'unresolved-import': `Import "${g.spec}" was not found`, 'unresolved-name': `"${g.spec}" was not found in ${g.target}`, 'unresolved-handler': 'The endpoint handler was not identified', 'unresolved-component': 'The route component was not identified', 'parse-error': 'This file could not be parsed', 'duplicate-endpoint': g.reason }[g.kind] ?? g.kind) + ` (${at(g.path, g.line)}).`;
 
   function explain({ target, depth = 1, budget, scope: wanted } = {}) {
+    if (/^(st|el)_/.test(target ?? '') && nodes.has(target)) { const n = nodes.get(target); return fit({ ...base(), answer: n.summary, subject: brief(n), unknown: [], next: { action: n.type === 'state' ? 'state' : 'element', target } }, budget); }
     if (byId.has(target)) { const e = byId.get(target); return fit({ ...base(), answer: `${BASIS_WORDS[e.basis] ?? e.basis}: ${e.from} ${e.kind} ${e.to}.`, evidence: { ...e, at: at(e.path, e.line ?? e.pointer) }, unknown: [], next: { action: 'explain', target: e.to } }, budget); }
     const scope = scopeOf(wanted);
     if (!scope) return badScope(wanted);
@@ -570,7 +572,7 @@ export function createQueries(index, { overlay = { nodes: [], edges: [] }, tasks
     return fit({ ...base(), since: before.snapshot, answer: total ? `${total} file${total === 1 ? '' : 's'} changed since ${before.snapshot}.` : 'Nothing changed.', contracts: contracts.slice(0, size), changed: changed.slice(0, size), added: added.slice(0, size), removed: removed.slice(0, size), totals: { changed: changed.length, added: added.length, removed: removed.length }, truncated: total > size, unknown: [], next: total ? { action: 'impact', targets: [...changed, ...removed].slice(0, 5) } : null }, budget, ['added', 'changed', 'removed', 'contracts']);
   }
 
-  return { index, nodes, edges, summary, find, explain, path, impact, why, context, changes, chain, locate, directUsers, scopeOf, describe, addressesOf, fileOf, testCommand: (id) => (packages.has(id) ? commandFor(packages.get(id)) : null) };
+  return { paged, base, index, nodes, edges, summary, find, explain, path, impact, why, context, changes, chain, locate, directUsers, scopeOf, describe, addressesOf, fileOf, testCommand: (id) => (packages.has(id) ? commandFor(packages.get(id)) : null) };
 }
 
 /** Former users of a deleted file, from the newest stored snapshot that still knew it. */

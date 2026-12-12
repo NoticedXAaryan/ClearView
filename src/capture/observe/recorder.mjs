@@ -218,6 +218,8 @@ export function transitions(observations, actions, requests) {
       });
     });
   }
+  // A response is noticed a moment after the page used it. Do not list it again for the change that follows.
+  for (const t of list) t.requests = t.requests.filter((n) => { const r = requests[n], start = observations[t.from - 1].at; return !(r.atMs < start && r.durationMs != null && r.atMs + r.durationMs - start < 60 && list.some((x) => x !== t && x.context === t.context && x.to === t.from && x.requests.includes(n))); });
   for (const a of actions.filter((x) => !x.seen && ['click', 'submit'].includes(x.type))) {
     const here = observations.findLast((x) => x.context === a.context && x.at <= a.at + 5);
     const twin = actions.some((x) => x !== a && x.seen && x.context === a.context && Math.abs(x.at - a.at) < 60);

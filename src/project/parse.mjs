@@ -1,10 +1,11 @@
 // Read structure out of one source file: imports, exports, symbols, requests, endpoints, routes and table references.
 // Returns names, paths and line numbers only. Source text, string values and request payloads never leave this module.
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { parse } from '@babel/parser';
 
 /** Raise when extraction changes, so cached facts from an older version are not reused. */
-export const PARSER_VERSION = 4;
+export const PARSER_VERSION = 5;
 
 const VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
 const CREATORS = /^(express|Router|fastify|Fastify|Hono|Koa|KoaRouter|createRouter|createApp)$/;
@@ -14,7 +15,7 @@ const FETCHERS = new Set(['fetch', '$fetch', 'useFetch', 'ofetch', 'axios', 'ky'
 const SQL = /^\s*(?:\/\*.*?\*\/\s*)?(select|insert|update|delete|with|merge|truncate)\b/i;
 const PRISMA = { findMany: 'read', findFirst: 'read', findUnique: 'read', findUniqueOrThrow: 'read', findFirstOrThrow: 'read', count: 'read', aggregate: 'read', groupBy: 'read', create: 'write', createMany: 'write', update: 'write', updateMany: 'write', upsert: 'write', delete: 'write', deleteMany: 'write' };
 
-const empty = () => ({ imports: [], dynamic: [], decls: [], exports: [], refs: [], requests: [], endpoints: [], mounts: [], routes: [], tables: [], tableDefs: [], listens: [], proxies: [], aliases: [], env: [] });
+const empty = () => ({ imports: [], dynamic: [], decls: [], exports: [], refs: [], requests: [], endpoints: [], mounts: [], routes: [], tables: [], tableDefs: [], listens: [], proxies: [], aliases: [], env: [], states: [], ui: [] });
 const compact = (facts) => Object.fromEntries(Object.entries(facts).filter(([, v]) => !Array.isArray(v) || v.length));
 
 export function parseFile(rel, language, text) {
@@ -32,6 +33,25 @@ export function parseFile(rel, language, text) {
   } catch (error) {
     return { error: error.loc ? `Syntax could not be read near line ${error.loc.line}.` : 'This file could not be parsed.' };
   }
+}
+
+const STATE_LIMIT = 300;
+/** Labels in source are matched to observed controls by digest, so no source text is stored. */
+export const labelDigest = (text) => createHash('sha256').update(String(text).replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex').slice(0, 12);
+const KEY_ATTRS = new Set(['data-cv-key', 'data-testid', 'data-test', 'data-test-id', 'data-cv-state', 'id']);
+const plainValue = (v) => (typeof v === 'string' && /^[A-Za-z][\w:. -]{0,48}$/.test(v) ? v : null);
+
+/** Component choices in Vue and Svelte templates. Simple comparisons are read; other conditions keep their names only. */
+function templateStates(text, facts, offset = 0) {
+  const add = (k, cond, to, index) => {
+    if (facts.states.length >= STATE_LIMIT) return;
+    const eq = /^\s*([\w.$]+)\s*===?\s*['"]([\w:-]+)['"]\s*$/.exec(cond);
+    facts.states.push({ k, on: eq?.[1] ?? null, v: eq ? plainValue(eq[2]) : null, to, l: lineAt(text, index) + offset, d: null, g: eq ? [] : [...new Set([...cond.matchAll(/(?<![\w.'"])([a-z_$][\w$]*(?:\.[a-z_$][\w$]*)*)(?!\s*\()/gi)].map((m) => m[1]).filter((n) => !/^(true|false|null|undefined)$/.test(n)))].slice(0, 6) });
+  };
+  for (const m of text.matchAll(/<([A-Z][\w.]*|[a-z][\w]*-[\w-]+)\b[^>]*?\sv-(if|else-if|show)\s*=\s*"([^"]*)"/g)) add('conditional', m[3], m[1], m.index);
+  for (const m of text.matchAll(/\{(?:#if|:else if)\s+([^}]+)\}\s*<([A-Z][\w.]*)/g)) add('conditional', m[1], m[2], m.index);
+  for (const m of text.matchAll(/<(\w[\w-]*)\b[^>]*?\s(data-cv-key|data-testid|data-test|data-test-id|data-cv-state)\s*=\s*"([^"{}]+)"/g)) if (plainValue(m[3])) facts.ui.push({ a: m[2], v: m[3], l: lineAt(text, m.index) + offset, d: null, tag: m[1] });
+  for (const m of text.matchAll(/<(button|a|summary|label)\b[^>]*>([^<{}]{1,60})<\/\1>/g)) if (m[2].trim()) facts.ui.push({ a: 'label', v: labelDigest(m[2]), l: lineAt(text, m.index) + offset, d: null, tag: m[1] });
 }
 
 const lineAt = (text, index) => { let line = 1; for (let i = text.indexOf('\n'); i >= 0 && i < index; i = text.indexOf('\n', i + 1)) line++; return line; };
@@ -52,6 +72,7 @@ function parseBlocks(rel, text) {
     const part = parseScript(rel, m[2], lang, lineAt(text, m.index + m[0].indexOf('>') + 1));
     for (const [name, list] of Object.entries(part)) facts[name].push(...list);
   }
+  templateStates(text.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, blank), facts);
   // A single-file component is imported by its default export.
   if (!facts.exports.some((e) => e.n === 'default')) facts.exports.push({ n: 'default', l: 1 });
   return facts;
@@ -279,6 +300,35 @@ function parseScript(rel, text, ext, startLine = 1) {
     }
     return {};
   };
+  // ---------- possible states ----------
+  const pathOf = (n, depth = 0) => { n = unwrap(n); if (!n || depth > 5) return null; if (n.type === 'Identifier') return n.name; if (n.type === 'ThisExpression') return 'this'; if (/MemberExpression$/.test(n.type) && !n.computed) { const o = pathOf(n.object, depth + 1); return o && `${o}.${n.property.name}`; } if (n.type === 'CallExpression') return pathOf(n.callee, depth + 1); return null; };
+  const namesIn = (n, out = new Set()) => { if (!n || out.size >= 6) return out; const p = pathOf(n); if (p) { out.add(p); return out; } for (const [, c] of children(n)) namesIn(c, out); return out; };
+  /** What a branch shows: a JSX component, a component passed to a render function, or a call to one. */
+  const shows = (n, depth = 0) => {
+    n = unwrap(n);
+    if (!n || depth > 4) return null;
+    if (n.type === 'JSXElement') { const t = n.openingElement.name; const name = t.name ?? (t.type === 'JSXMemberExpression' ? `${t.object.name}.${t.property.name}` : null); if (/^[A-Z]/.test(name ?? '')) return name; for (const c of n.children) { const inner = c.type === 'JSXElement' && shows(c, depth + 1); if (inner) return inner; } return name; }
+    if (n.type === 'JSXFragment') { for (const c of n.children) { const inner = c.type === 'JSXElement' && shows(c, depth + 1); if (inner) return inner; } return 'fragment'; }
+    if (n.type === 'CallExpression') { const name = pathOf(n.callee); if (/^(h|createElement|React\.createElement|jsxs?)$/.test(name ?? '')) return pathOf(n.arguments[0]) ?? literal(n.arguments[0]); return /^[A-Z][a-z]/.test(name ?? '') && (top.has(name) || bound.has(name)) ? name : null; }
+    return null;
+  };
+  const NEXT = /^(status|state|phase|step|mode|view|screen|stage|tab)$/;
+  const leaves = (list) => { const last = list.at(-1); if (!last) return false; return last.type === 'BlockStatement' ? leaves(last.body) : ['BreakStatement', 'ReturnStatement', 'ThrowStatement', 'ContinueStatement'].includes(last.type); };
+  const result = (list) => { for (const s of list) { const inner = s.type === 'BlockStatement' ? result(s.body) : s.type === 'ReturnStatement' ? shows(s.argument) : s.type === 'ExpressionStatement' && s.expression.type === 'AssignmentExpression' ? shows(s.expression.right) : null; if (inner) return inner; } return null; };
+  const nextState = (list) => { let hit = null; const stack = [...list]; for (let n = 0; stack.length && !hit && n < 200; n++) { const x = stack.pop(); if (x.type === 'ObjectProperty' && NEXT.test(keyName(x) ?? '')) hit = plainValue(literal(x.value)); if (!NESTED.has(x.type)) for (const [, c] of children(x)) stack.push(c); } return hit; };
+  const addState = (item) => { if (facts.states.length < STATE_LIMIT) facts.states.push(item); };
+  const equality = (test) => { test = unwrap(test); if (test?.type !== 'BinaryExpression' || !/^===?$/.test(test.operator)) return null; const right = literal(test.right), left = literal(test.left); const on = pathOf(right != null ? test.left : test.right), v = plainValue(right ?? left); return on && v ? { on, v } : null; };
+  const branch = (k, test, shown, node, owner, guards) => { if (!shown) return; const eq = equality(test); addState({ k, on: eq?.on ?? null, v: eq?.v ?? null, to: shown, l: line(node), d: owner, g: [...new Set([...guards, ...(eq ? [] : namesIn(test))])].slice(0, 8) }); };
+  const machine = (node, owner, prefix, depth) => {
+    for (const p of prop(node, 'states')?.value?.properties ?? []) {
+      const name = plainValue(keyName(p));
+      if (!name || p.value?.type !== 'ObjectExpression') continue;
+      const moves = (prop(p.value, 'on')?.value?.properties ?? []).map((e) => ({ e: plainValue(keyName(e)), t: plainValue((literal(e.value) ?? literal(prop(e.value, 'target')?.value) ?? '').replace(/^[.#]/, '')) })).filter((m) => m.e);
+      addState({ k: 'machine', on: 'machine', v: prefix + name, to: null, l: line(p), d: owner, g: [], ...(moves.length ? { moves: moves.slice(0, 20) } : {}) });
+      if (depth < 3) machine(p.value, owner, `${prefix}${name}.`, depth + 1);
+    }
+  };
+
   const seenRoutes = new WeakSet();
   const joinRoute = (parent, p) => p.startsWith('/') ? p : `${parent.replace(/\/$/, '')}/${p}`.replace(/\/$/, '') || '/';
   const routeObject = (node, parent) => {
@@ -311,7 +361,7 @@ function parseScript(rel, text, ext, startLine = 1) {
   const isServer = /\bcreateServer\b/.test(text);
   const knownRef = (n, scopes) => (top.has(n) || bound.has(n)) && !scopes.some((s) => s.has(n));
 
-  const visit = (node, owner, scopes, parent, role) => {
+  const visit = (node, owner, scopes, parent, guards = []) => {
     if (NESTED.has(node.type)) scopes = [...scopes, localNames(node)];
     switch (node.type) {
       case 'ImportDeclaration': case 'ExportAllDeclaration': case 'ImportSpecifier': case 'ExportSpecifier': return;
@@ -344,9 +394,56 @@ function parseScript(rel, text, ext, startLine = 1) {
         if (routed && !seenRoutes.has(node) && prop(node, 'path') && ['component', 'Component', 'element', 'lazy', 'children'].some((k) => prop(node, k))) routeObject(node, '/');
         if (/(^|\/)vite\.config\.[cm]?[jt]s$/.test(rel)) viteSettings(node, facts);
         break;
-      case 'JSXElement':
+      case 'SwitchStatement': {
+        const on = pathOf(node.discriminant);
+        const shared = node.cases.map((c) => result(c.consequent));
+        if (on) node.cases.forEach((c, i) => {
+          // An empty case, or one that does not leave, continues into the next.
+          let to = shared[i], through = false;
+          for (let j = i; !to && j < node.cases.length && !leaves(node.cases[j].consequent); j++) { through = true; to = shared[j + 1] ?? null; }
+          const v = c.test ? plainValue(literal(c.test)) : null;
+          const next = to ? null : nextState(c.consequent);
+          if (c.test && !v) return;
+          if (to || next) addState({ k: to ? 'switch' : 'reducer', on, v, to: to ?? null, l: line(c), d: owner, g: guards, ...(c.test ? {} : { otherwise: true }), ...(through ? { through: true } : {}), ...(next ? { next } : {}) });
+        });
+        visit(node.discriminant, owner, scopes, node, guards);
+        node.cases.forEach((c) => { const v = c.test ? plainValue(literal(c.test)) : null; for (const x of c.consequent) visit(x, owner, scopes, node, on ? [...guards, `${on} is ${v ?? 'anything else'}`].slice(0, 8) : guards); });
+        return;
+      }
+      case 'IfStatement': {
+        const shown = result([node.consequent]);
+        if (shown) branch('guard', node.test, shown, node, owner, guards);
+        const names = [...namesIn(node.test)];
+        visit(node.test, owner, scopes, node, guards);
+        visit(node.consequent, owner, scopes, node, [...guards, ...names].slice(0, 8));
+        if (node.alternate) visit(node.alternate, owner, scopes, node, [...guards, ...names.map((x) => 'not ' + x)].slice(0, 8));
+        return;
+      }
+      case 'ConditionalExpression':
+        branch('conditional', node.test, shows(node.consequent), node.consequent, owner, guards);
+        if (shows(node.alternate)) addState({ k: 'conditional', on: equality(node.test)?.on ?? null, v: null, to: shows(node.alternate), l: line(node.alternate), d: owner, g: [...guards, ...[...namesIn(node.test)].map((x) => 'not ' + x)].slice(0, 8), otherwise: true });
+        break;
+      case 'JSXAttribute': {
+        const name = node.name.name, value = node.value?.type === 'JSXExpressionContainer' ? literal(node.value.expression) : literal(node.value);
+        if (KEY_ATTRS.has(name) && plainValue(value)) facts.ui.push({ a: name, v: value, l: line(node), d: owner, tag: parent?.name?.name ?? null });
+        if (name === 'aria-label' && value) facts.ui.push({ a: 'label', v: labelDigest(value), l: line(node), d: owner, tag: parent?.name?.name ?? null });
+        break;
+      }
+      case 'ObjectProperty': {
+        // Render functions such as h('button', { 'data-cv-key': 'send' }).
+        const name = keyName(node), value = literal(node.value);
+        if (name !== 'id' && (KEY_ATTRS.has(name) || name === 'aria-label') && value) { if (name === 'aria-label') facts.ui.push({ a: 'label', v: labelDigest(value), l: line(node), d: owner, tag: null }); else if (plainValue(value)) facts.ui.push({ a: name, v: value, l: line(node), d: owner, tag: null }); }
+        break;
+      }
+      case 'JSXElement': {
+        const own = node.openingElement.name.name;
+        if (/^(button|a|summary|label|[A-Z]\w*(Button|Link|Tab))$/.test(own ?? '')) { const t = node.children.filter((c) => c.type === 'JSXText').map((c) => c.value).join(' ').trim(); if (t) facts.ui.push({ a: 'label', v: labelDigest(t), l: line(node), d: owner, tag: own }); }
+        const attr = (names) => node.openingElement.attributes.find((a) => names.includes(a.name?.name))?.value;
+        if (/(Dialog|Modal|Drawer|Sheet|Popover|Overlay)$/.test(own ?? '')) { const open = attr(['open', 'isOpen', 'show', 'visible']); if (open) addState({ k: 'overlay', on: null, v: null, to: own, l: line(node), d: owner, g: [...guards, ...namesIn(open.expression)].slice(0, 8) }); }
+        if (/(ErrorBoundary|Suspense)$/.test(own ?? '')) { const back = attr(['fallback', 'FallbackComponent']); addState({ k: 'boundary', on: null, v: null, to: shows(back?.expression) ?? pathOf(back?.expression) ?? own, l: line(node), d: owner, g: guards }); }
         if (routed && !seenRoutes.has(node) && node.openingElement.name.name === 'Route') jsxRoute(node, '/');
         break;
+      }
       case 'BinaryExpression':
         if (isServer && node.operator === '===') {
           const value = literal(node.right) ?? literal(node.left);
@@ -355,6 +452,7 @@ function parseScript(rel, text, ext, startLine = 1) {
         }
         break;
       case 'LogicalExpression': {
+        if (node.operator === '&&') branch('conditional', node.left, shows(node.right), node.right, owner, guards);
         // `req.method === 'GET' && url.pathname === '/x'`: give the path check its method.
         const parts = [];
         const flat = (n) => { if (n.type === 'LogicalExpression' && n.operator === '&&') { flat(n.left); flat(n.right); } else parts.push(n); };
@@ -384,12 +482,14 @@ function parseScript(rel, text, ext, startLine = 1) {
         if (node.type === 'MemberExpression' && k === 'object' && !node.computed && knownRef(child.name, scopes) && child.name !== owner) { facts.refs.push([owner, child.name, node.property.name, line(child)]); continue; }
       }
       if (child.type === 'JSXIdentifier' && node.type === 'JSXAttribute') continue;
-      visit(child, owner, scopes, node, role);
+      visit(child, owner, scopes, node, guards);
     }
   };
 
   function call(node, owner, scopes) {
     const c = node.callee, args = node.arguments;
+    if (/^(createMachine|Machine|setup|createStateMachine)$/.test(c.name ?? c.property?.name ?? '')) for (const a of args) if (a?.type === 'ObjectExpression') machine(a, owner, '', 0);
+    if (c.type === 'Identifier' && /^set[A-Z]/.test(c.name) && plainValue(literal(args[0])) && NEXT.test(c.name[3].toLowerCase() + c.name.slice(4))) addState({ k: 'set', on: c.name[3].toLowerCase() + c.name.slice(4), v: literal(args[0]), to: null, l: line(node), d: owner, g: [] });
     if (c.type === 'Import') {
       const spec = literal(args[0]);
       if (spec != null) facts.imports.push({ s: spec, l: line(node), k: 'dynamic' }); else facts.dynamic.push({ l: line(node), k: 'import' });

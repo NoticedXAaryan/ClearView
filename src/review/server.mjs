@@ -73,13 +73,13 @@ export function createServer(config, { meta: metaFn } = {}) {
   }
   const scanState = () => (scan ? { running: scan.running, stage: scan.stage, files: scan.files, error: scan.error, stats: scan.stats ?? null } : null);
   const LIST_ARGS = new Set(['targets', 'kind']);
-  const NAMES = new Set(['query', 'kind', 'scope', 'limit', 'cursor', 'budget', 'target', 'targets', 'depth', 'from', 'to', 'since', 'dependency', 'task', 'journey', 'step', 'id', 'path', 'changed', 'check', 'patch', 'fresh', 'wait', 'snapshot']);
+  const NAMES = new Set(['query', 'kind', 'scope', 'limit', 'cursor', 'budget', 'target', 'targets', 'depth', 'from', 'to', 'since', 'dependency', 'task', 'journey', 'step', 'id', 'path', 'changed', 'check', 'patch', 'fresh', 'wait', 'snapshot', 'screen', 'run', 'state', 'observation', 'element', 'role', 'all']);
   function queryArgs(params) {
     const args = {};
     for (const key of new Set(params.keys())) {
       if (!NAMES.has(key)) continue;
       const values = params.getAll(key).map((v) => v.slice(0, 1000));
-      args[key] = LIST_ARGS.has(key) ? values.slice(0, 200) : ['changed', 'check', 'patch'].includes(key) ? values[0] === 'true' : ['limit', 'budget', 'depth'].includes(key) ? Number(values[0]) || undefined : values[0];
+      args[key] = LIST_ARGS.has(key) ? values.slice(0, 200) : ['changed', 'check', 'patch', 'all'].includes(key) ? values[0] === 'true' : ['limit', 'budget', 'depth'].includes(key) ? Number(values[0]) || undefined : values[0];
     }
     return args;
   }
@@ -102,7 +102,7 @@ export function createServer(config, { meta: metaFn } = {}) {
             if (op === 'status') { const s = project.snapshot(); return json(res, 200, { available: !!s, snapshot: s?.snapshot ?? null, scannedAt: s?.scannedAt ?? null, scan: scanState(), operations: OPERATIONS }); }
             if (op === 'overview') return json(res, 200, galleryProjection(project));
             if (op === 'runs') return json(res, 200, { runs: project.runs(url.searchParams.get('subject')) });
-            if (op === 'compare') return json(res, 200, project.compareRuns(url.searchParams.get('a'), url.searchParams.get('b')));
+            if (op === 'compare-runs') return json(res, 200, project.compareRuns(url.searchParams.get('a'), url.searchParams.get('b')));
             if (op === 'workflow') { const o = project.outline(url.searchParams.get('journey')); return o ? json(res, 200, { ...o, markdown: workflowMarkdown(o) }) : json(res, 404, { error: 'No recorded journey has that name.' }); }
             if (!Object.hasOwn(OPERATIONS, op)) return json(res, 404, { error: 'unknown question' });
             return json(res, 200, await project.run(op, queryArgs(url.searchParams)));

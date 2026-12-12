@@ -236,7 +236,8 @@ export function pageObserver(o) {
   const act = (type, target, extra = {}) => {
     // Finish describing the page as it was before this action changes it.
     // Within one action (click, then change) the page is half-way and nobody has seen it yet.
-    if (timer && !acting) { clearTimeout(timer); look('page changed'); }
+    const toggled = type === 'click' && target?.tagName === 'INPUT' && /^(checkbox|radio)$/.test(target.type); // already switched when the event arrives
+    if (timer && !acting && !toggled) { clearTimeout(timer); look('page changed'); }
     const path = []; for (let n = target; n && path.length < 8; n = parentOf(n)) if (n.nodeType === 1) path.push(uid(n));
     const action = { id: ++actionId, type, path, t: performance.now(), wall: performance.timeOrigin + performance.now(), ...extra };
     acting = lastAction = action;
@@ -244,6 +245,7 @@ export function pageObserver(o) {
     setTimeout(() => { if (acting === action) acting = null; }, 0);
   };
   const origin = (e) => e.composedPath?.()[0] ?? e.target;
+  addEventListener('pointerdown', () => { if (timer) { clearTimeout(timer); look('page changed'); } }, true);
   addEventListener('click', (e) => act('click', origin(e)), true);
   addEventListener('submit', (e) => act('submit', origin(e)), true);
   addEventListener('change', (e) => act('change', origin(e)), true);

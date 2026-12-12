@@ -399,13 +399,26 @@ export function linkProject(root, files, facts, project, { apps = [] } = {}) {
   }
   function consumersOf(pkg) { return project.edges.filter((e) => e.to === pkg).map((e) => e.from); }
 
+  // ---------- possible states ----------
+  // A branch in source is something the app could show. It is never reported as seen.
+  const states = [], known = new Set();
+  for (const [rel, f] of facts) for (const c of f.states ?? []) {
+    const id = `candidate:${rel}#${c.l}${c.v ? ':' + c.v : ''}`;
+    if (known.has(id)) continue;
+    known.add(id);
+    const component = c.to && /^[A-Z]/.test(c.to) ? nameIn(rel, c.to) : null;
+    states.push({ id, kind: c.k, on: c.on, value: c.v, shows: c.to, path: rel, line: c.l, within: c.d, guards: c.g ?? [], ...(c.otherwise ? { otherwise: true } : {}), ...(c.through ? { through: true } : {}), ...(c.next ? { next: c.next } : {}), ...(c.moves ? { moves: c.moves } : {}) });
+    if (component) add(id, component, 'renders', 'static', rel, c.l);
+  }
+  const ui = [...facts].flatMap(([rel, f]) => (f.ui ?? []).map((u) => ({ ...u, path: rel })));
+
   const diagnostics = resolver.diagnostics;
   const order = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   return {
     edges: [...edges.values()].sort(order), gaps: gaps.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : (a.line ?? 0) - (b.line ?? 0))), diagnostics,
     routes: [...routes.values()].sort(order), endpoints: [...endpoints.values()].sort(order), requests: [...requests.values()].sort(order),
     tables: [...new Map([...tables.values()].map((t) => [t.id, t])).values()].sort(order),
-    externals: externalUse(bindings, ownerOf),
+    externals: externalUse(bindings, ownerOf), states: states.sort(order), ui,
   };
 }
 
