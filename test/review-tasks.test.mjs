@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addComment, updateComment, deleteComment, addAttachment, loadReview, importComments } from '../src/review/store.mjs';
+import { addComment, updateComment, deleteComment, addAttachment, loadReview, importComments, recordAttempt, saveSnapshot } from '../src/review/store.mjs';
 import { routeNote, nextTask, startTask, completeTask, approveTask, reopenTask, taskBrief, referenceKind, listTasks } from '../src/agents/tasks.mjs';
 import { normalizeConfig } from '../src/config.mjs';
 
@@ -34,6 +34,30 @@ test('area notes keep their box', () => {
   const dir = tmp();
   const c = addComment(dir, { screen: 's', text: 'this area', box: { x: 0.1, y: 0.2, w: 0.3, h: 2 } });
   assert.deepEqual(c.box, { x: 0.1, y: 0.2, w: 0.3, h: 1 });
+});
+
+test('fix decisions stay attached to one immutable result across recaptures and stale approvals', (t) => {
+  const dir = tmp();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const gallery = path.join(dir, 'gallery');
+  fs.mkdirSync(gallery);
+  fs.writeFileSync(path.join(gallery, 'screen.png'), PNG);
+  const shot = { file: 'screen.png', finalUrl: 'http://localhost/app', viewport: { width: 400, height: 850 }, overflowChecked: true, overflowPx: 50 };
+  const meta = { galleryRel: 'gallery', manifest: { screens: [{ id: 'web/test', shots: { phone: shot } }] } };
+  const task = addComment(dir, { screen: 'web/test', device: 'phone', text: 'Keep every column visible.' }, meta);
+  completeTask(dir, task.id);
+  const first = recordAttempt(dir, task.id, task.baseline, 'recapture', null, meta).attempts[0];
+  fs.writeFileSync(path.join(gallery, 'screen.png'), Buffer.concat([PNG, Buffer.from('new')]));
+  const candidate = { ...saveSnapshot(gallery, gallery, { ...shot, overflowPx: 0 }), branch: 'review-worktree' };
+  const second = recordAttempt(dir, task.id, candidate, 'preview', first.id, meta).attempts.at(-1);
+  assert.equal(second.comparison, 'Page overflow: 50px → 0px');
+  assert.throws(() => updateComment(dir, task.id, { status: 'resolved', attempt: first.id }, meta), /no longer pending/);
+  const accepted = updateComment(dir, task.id, { status: 'resolved', attempt: second.id }, meta).attempts.at(-1);
+  assert.equal(accepted.decision.result, 'Accepted');
+  assert.equal(accepted.candidate.branch, 'review-worktree');
+  assert.notEqual(accepted.candidate.file, task.baseline.file);
+  assert.throws(() => updateComment(dir, task.id, { status: 'resolved', attempt: second.id }, meta), /no longer pending/);
+  assert.deepEqual(fs.readFileSync(path.join(gallery, task.baseline.file)), PNG);
 });
 
 test('notes route to the right agent from words, tags and mentions', () => {

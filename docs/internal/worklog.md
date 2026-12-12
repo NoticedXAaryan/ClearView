@@ -2,6 +2,49 @@
 
 Newest first. Start an entry when you begin (what and why); close it when you finish (what changed, how it was verified, what is left).
 
+## 2026-12-12 — state-aware capture planning
+
+- Started a local-only assessment of same-page changes, element identity and cross-platform coverage for the next implementation brief.
+- Completed a bounded source-parser probe and comparison with existing saved capture metadata. Updated the private plan and reader. Verified local links, copy-block selection with a mock clipboard, search and layout at 1440 and 390 px. No target app was started and no product code changed.
+
+## 2026-12-12 — post-implementation review
+
+- Started checking developer and agent answers against small independent examples and the repository test suite.
+- Reproduced search cursor omissions, inaccessible direct users, stale impact results, post-budget response growth, unsupported handler attribution and unrelated pending traffic affecting diagnosis. Recorded local reproduction and test recommendations. No product changes. After an environment-specific video failure and a transient demo startup failure, a standalone full CI rerun passed all 87 tests, lint, licences and package checks.
+
+## 2026-12-12 — source index, evidence path and workspace
+
+- Added `src/project/`, `clearview scan`, `clearview project`, the orders example, the rebuilt gallery navigation, sample states, comparison tools, safe review writes and claims, trace and test-report imports, runbooks and Documents. Setup and the map now use the shared package reader. See decisions 019 to 022.
+- Fixed on the way: duplicate app IDs, Vue labelled as React Router, renumbered ports and an invented app on port 3000; manifest warnings lost before they reached the index; Clear View's own output changing the snapshot.
+- Measured on Windows 11, i7-13620H, Node 22.21: 10,041 files cold 6.0 s, unchanged 0.9 s; 50,201 files cold 29.9 s, unchanged 4.2 s, warm answer p95 10.5 ms, peak memory 777 MB. One run each, generated files. Answers on the small fixture were 28% to 64% smaller than the files they replace, and 98% smaller on this checkout.
+- The combined test stage did not stall again: it finished in 51 s before any change. CI now prints each test as it runs and stops a step after 15 minutes.
+- Not verified: Linux and macOS, a screen reader, and any outside developer. Linking a 50,000-file project pauses the local server for up to 2 s.
+
+## 2026-12-12 — documentation refresh
+
+- Started reorganizing the documentation around user tasks and separating local planning material from shared reference pages.
+- Refreshed navigation, setup, simple guide, FAQ and map interpretation. Kept proposed behaviour in a Git-ignored local handbook. Verified links, desktop and phone navigation, search and page widths in the standalone reader. Product code unchanged.
+- Lint passed. Standalone tests passed 46 with 3 skipped. Stopped a repeated CI run that remained in the combined test stage. Browser suite completion, licence and pack checks remain unconfirmed.
+
+## 2026-12-12 — repository intelligence planning
+
+- Started a source and gallery review to prepare a reusable implementation prompt for project discovery, workflow tracing and agent collaboration.
+- Finished the implementation prompt. Reproduced duplicate IDs, Vite/Vue misclassification and port reassignment in a temporary pnpm workspace. Reviewed the saved Overview image. No product behaviour changed.
+- Checked all 25 local prompt links. Lint passed and pnpm test reported 46 passed, 3 skipped. Stopped pnpm run ci after the combined test stage remained silent for over six minutes. Full browser and packaging verification remains open.
+
+## 2026-12-02 — testing workspace
+
+- Started the testing-first redesign, fixture journeys, screen-level reviews and in-session agent handoff.
+- Rebuilt the Overview, navigation, journey inspector and review drawers. Added serverless fixture runs, response and timing expectations, native viewports, playback rates, resource evidence, screen reviews and editable requests. Review decisions retain the exact candidate. The MCP server can publish task changes to subscribed clients.
+- Verified the dispatch fixture without an application server, including all three demo assertions. Exercised a live journey, fixture failures, mobile keyboard navigation, both themes, resource measurements on Windows, and the review path that sends an incomplete fix back. Broader API schemas, uninstrumented worker internals and customer pilot results remain outside the evidence gathered here.
+- Full `pnpm run ci` passed after the final journey and review updates, including Chromium end-to-end tests.
+
+## 2026-12-02 — product direction and market review
+
+- Started a review of shipped capabilities, competing workflows and first-person reviews to select the next release priority.
+- Compared six alternatives and reviewer accounts across four products. Replaced the earlier rebuild sequence with a proposed release for reviewing a specific recapture against the original request. Updated roadmap priorities and defined a six-developer pilot. Demand and repeat use still need field validation.
+- Checked the review controls and snapshot storage against the plan. Repository CI passed, including browser tests, licence checks and package validation.
+
 ## 2026-11-28 — Windows release verification
 
 - Both hosted Windows jobs exposed a path alias mismatch during prototype comparison. Canonicalize the repo and output directories before checking containment. The 0.2.0 public package installed and initialized successfully from a clean project.

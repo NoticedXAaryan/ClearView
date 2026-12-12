@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import { walk, matchesAny, toPosix } from '../util/common.mjs';
+import { inventorySync } from '../project/inventory.mjs';
+import { describeProject } from '../project/packages.mjs';
 
 const SECRETISH = /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE|CREDENTIAL|API_?KEY|_KEY$|^KEY_|DSN|DATABASE_URL|CONNECTION_STRING|WEBHOOK|SALT|HASH/i;
 const isEnvName = (s) => /^[A-Z][A-Z0-9_]{1,80}$/.test(s);
@@ -44,7 +46,6 @@ const DB_DEPS = {
   redis: ['redis', 'ioredis', '@upstash/redis'],
   mongodb: ['mongodb', 'mongoose'],
 };
-const FRAMEWORKS = [['next', 'Next.js'], ['@remix-run/node', 'Remix'], ['astro', 'Astro'], ['@sveltejs/kit', 'SvelteKit'], ['nuxt', 'Nuxt'], ['vite', 'Vite'], ['express', 'Express'], ['fastify', 'Fastify'], ['hono', 'Hono'], ['koa', 'Koa'], ['@nestjs/core', 'NestJS'], ['electron', 'Electron']];
 
 function readText(file) { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } }
 
@@ -63,50 +64,52 @@ function scanCodeEnv(root, dir, g, owner) {
   return { count: found.size, fallbackPort };
 }
 
+/** Packages come from the shared project reader, so names, membership and purpose match `clearview scan`. */
 function scanPackages(root, g, opts) {
-  const pkgFiles = walk(root, (rel, name) => name === 'package.json', { ignore: opts.ignore }).filter((rel) => !matchesAny(rel, opts.excludeGlobs ?? []));
+  const inv = inventorySync(root, { exclude: opts.ignore });
+  const project = describeProject(root, inv.files.filter((f) => !matchesAny(f.path, opts.excludeGlobs ?? [])));
   const byName = new Map();
-  for (const rel of pkgFiles) {
+  const nodeIds = new Map();
+  const names = new Map();
+  for (const p of project.packages) if (p.name) names.set(p.name, (names.get(p.name) ?? 0) + 1);
+  for (const p of project.packages) {
+    if (p.ecosystem !== 'node' || p.membership === 'excluded') continue;
     let pkg;
-    try { pkg = JSON.parse(readText(path.join(root, rel))); } catch { continue; }
-    const dir = path.posix.dirname(rel);
-    const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
+    try { pkg = JSON.parse(readText(path.join(root, p.manifest))); } catch { continue; }
+    const rel = p.manifest, dir = p.dir;
+    const unique = names.get(p.name) === 1 ? p.name : `${p.name ?? ''} (${dir})`.trim();
     const runtimeDeps = { ...pkg.dependencies, ...pkg.optionalDependencies };
-    const framework = FRAMEWORKS.find(([d]) => deps[d])?.[1] ?? null;
     const scripts = pkg.scripts ?? {};
+    const targets = project.targets.filter((t) => t.package === p.id);
+    const framework = targets.find((t) => ['web', 'api', 'desktop'].includes(t.kind))?.framework ?? null;
     const ports = [...new Set(Object.entries(scripts).filter(([k]) => /^(dev|start|serve|preview)(:.*)?$/.test(k)).flatMap(([, v]) => portsFromScript(v)))];
     const isRoot = dir === '.';
-    if (isRoot && pkg.workspaces && !framework) { byName.set(pkg.name, { id: null, dir }); continue; }
-    if (!framework && !scripts.start && !scripts.dev && !pkg.bin && !isRoot) {
+    if (isRoot && p.membership === 'root' && !targets.length) { byName.set(unique, { id: null, dir }); continue; }
+    const published = targets.length > 0 && targets.every((t) => t.kind === 'library');
+    if (published && !isRoot || (!targets.length && !scripts.start && !scripts.dev && !pkg.bin && !isRoot)) {
       // Libraries: keep them as small nodes so workspace dependencies stay visible.
-      const id = `pkg:${pkg.name ?? dir}`;
-      g.node(id, { kind: 'library', label: pkg.name ?? dir, detail: pkg.description ?? 'library', source: rel, dir });
-      byName.set(pkg.name, { id, dir });
+      const id = `pkg:${unique}`;
+      g.node(id, { kind: 'library', label: unique, detail: pkg.description ?? 'library', source: rel, dir });
+      byName.set(unique, { id, dir });
+      nodeIds.set(p.id, id);
       continue;
     }
-    const id = `app:${pkg.name ?? dir}`;
-    const env = scanCodeEnv(root, dir === '.' ? '' : dir, g, pkg.name ?? dir);
+    const id = `app:${unique}`;
+    const env = scanCodeEnv(root, dir === '.' ? '' : dir, g, unique);
     if (!ports.length && env.fallbackPort) ports.push(env.fallbackPort);
-    g.node(id, { kind: 'app', label: pkg.name ?? dir, framework, ports, detail: [framework, pkg.description].filter(Boolean).join(' · '), source: rel, dir });
-    byName.set(pkg.name, { id, dir });
+    g.node(id, { kind: 'app', label: unique, framework, ports, detail: [framework, pkg.description].filter(Boolean).join(' · '), source: rel, dir });
+    byName.set(unique, { id, dir });
+    nodeIds.set(p.id, id);
     for (const [kind, list] of Object.entries(DB_DEPS)) {
       if (list.some((d) => runtimeDeps[d])) {
-        const dbId = kind === 'sqlite' ? `db:sqlite:${pkg.name ?? dir}` : `db:${kind}`;
-        g.node(dbId, { kind: 'database', label: kind === 'sqlite' ? `SQLite (${(pkg.name ?? dir).split('/').pop()})` : { postgres: 'PostgreSQL', mysql: 'MySQL', redis: 'Redis', mongodb: 'MongoDB' }[kind], source: rel });
-        g.edge(id, dbId, kind === 'redis' ? 'cache' : 'reads/writes', 'data');
+        const dbId = kind === 'sqlite' ? `db:sqlite:${unique}` : `db:${kind}`;
+        g.node(dbId, { kind: 'database', label: kind === 'sqlite' ? `SQLite (${unique.split('/').pop()})` : { postgres: 'PostgreSQL', mysql: 'MySQL', redis: 'Redis', mongodb: 'MongoDB' }[kind], source: rel });
+        // A driver shows that the app can connect. It does not show which tables it reads or writes.
+        g.edge(id, dbId, kind === 'redis' ? 'cache driver' : 'has a driver', 'data');
       }
     }
   }
-  // Workspace links (package → package).
-  for (const rel of pkgFiles) {
-    let pkg; try { pkg = JSON.parse(readText(path.join(root, rel))); } catch { continue; }
-    const from = byName.get(pkg.name)?.id;
-    if (!from) continue;
-    for (const [dep, ver] of Object.entries({ ...pkg.dependencies })) {
-      const to = byName.get(dep)?.id;
-      if (to && (String(ver).startsWith('workspace:') || String(ver).startsWith('file:') || byName.has(dep))) g.edge(from, to, 'imports', 'code');
-    }
-  }
+  for (const e of project.edges) if (['runtime', 'optional'].includes(e.scope) && nodeIds.has(e.from) && nodeIds.has(e.to)) g.edge(nodeIds.get(e.from), nodeIds.get(e.to), 'depends on', 'code');
   return byName;
 }
 
@@ -311,7 +314,7 @@ export function mapInfrastructure(root, opts = {}) {
   // Apps that read DATABASE_URL-like variables talk to the database even without a driver dependency.
   for (const v of g.env.values()) {
     if (!/^(DATABASE_URL|POSTGRES_URL|PG(HOST|DATABASE)|POSTGRES_PRISMA_URL)$/.test(v.name)) continue;
-    for (const owner of v.usedBy) { const app = [...g.nodes.values()].find((n) => n.kind === 'app' && n.label === owner); if (app) { g.node('db:postgres', { kind: 'database', label: 'PostgreSQL' }); g.edge(app.id, 'db:postgres', 'reads/writes', 'data'); } }
+    for (const owner of v.usedBy) { const app = [...g.nodes.values()].find((n) => n.kind === 'app' && n.label === owner); if (app) { g.node('db:postgres', { kind: 'database', label: 'PostgreSQL' }); g.edge(app.id, 'db:postgres', 'has an address setting', 'data'); } }
   }
   // Manual additions from config: extra nodes (external services) and edges, plus template instances.
   for (const n of opts.nodes ?? []) g.node(n.id, { kind: n.kind ?? 'external', label: n.label ?? n.id, detail: n.detail ?? '', ports: n.ports ?? [] });

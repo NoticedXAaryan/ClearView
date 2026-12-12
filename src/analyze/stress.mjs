@@ -10,7 +10,8 @@ function percentile(sorted, p) { return sorted.length ? sorted[Math.min(sorted.l
 
 export async function stress(config, { concurrency = 8, seconds = 10, allowRemote = false, app, limit = 12 } = {}) {
   const manifest = loadManifest(config);
-  const urls = [...new Set(manifest.screens.filter((s) => !s.auth && (!app || s.appId === app)).map((s) => s.url))].slice(0, limit);
+  const fixtures = new Set([...(config.apps ?? []).filter((a) => a.fixtures), ...(manifest.apps ?? []).filter((a) => a.mode === 'fixture')].map((a) => a.id));
+  const urls = [...new Set(manifest.screens.filter((s) => !s.auth && !fixtures.has(s.appId) && (!app || s.appId === app)).map((s) => s.url))].slice(0, limit);
   for (const u of urls) {
     const host = new URL(u).hostname;
     if (!LOCAL.test(host) && !allowRemote) throw new Error(`Refusing to load-test ${host}: only local hosts by default. Pass --allow-remote for a staging system you own.`);

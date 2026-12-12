@@ -1,0 +1,8 @@
+{
+  "name": "@shop/web",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite --port 5173", "test": "node --test" },
+  "dependencies": { "vue": "^3.5.0", "vue-router": "^4.5.0", "@shop/ui": "workspace:*", "@shop/sdk": "workspace:^" },
+  "devDependencies": { "vite": "^7.0.0" }
+}

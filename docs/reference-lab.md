@@ -12,7 +12,7 @@ Choose PNG image or GLB model, keep **Assigned agent** as the generator and desc
 clearview assets import <task-id> ./output/asset.glb
 ```
 
-A submitted asset appears on the Agent board for review. Images have inline previews, and both formats can be downloaded. Reopen the task to request a revision. Prior output files stay in the task’s asset directory.
+A submitted asset appears in Changes for review. Images have inline previews, and both formats can be downloaded. Reopen the task to request a revision. Prior output files stay in the task’s asset directory.
 
 ## Use an installed ComfyUI model
 

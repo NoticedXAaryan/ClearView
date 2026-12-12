@@ -3,7 +3,7 @@
 ## 1. Requirements
 
 - [Node.js](https://nodejs.org) 22.13 or newer (`node -v` to check).
-- Your web app running on your computer, for example with `npm run dev`.
+- For a live capture, start your web app on your computer, for example with `pnpm run dev`. To explore a recorded scenario without the backend, see [Simulating journeys](simulation.md).
 
 ## 2. Set up
 
@@ -15,9 +15,13 @@ pnpm exec playwright install chromium
 pnpm exec clearview setup
 ```
 
-`setup` looks through your project for web apps (Next.js, Vite, Astro, SvelteKit, Nuxt, Remix), their ports, database schema files and deploy files, and writes `clearview.config.mjs`. It also adds `.clearview/` and `clearview.secrets.json` to `.gitignore`. Add `--agents` to also write a short Clear View section into `AGENTS.md` and `CLAUDE.md` for your AI agents.
+`setup` looks through your project for web apps (Next.js, Vite, Astro, SvelteKit, Nuxt, Remix), their ports, database schema files and deploy files, and writes `clearview.config.mjs`. Run `setup --preview` first to see this without writing anything. It also adds `.clearview/` and `clearview.secrets.json` to `.gitignore`. Add `--agents` to also write a short Clear View section into `AGENTS.md` and `CLAUDE.md` for your AI agents.
 
-Open `clearview.config.mjs` and check the `baseUrl` of each app matches where it runs.
+### Check what setup found
+
+Open `clearview.config.mjs` before running a capture. In a repository with several packages, check each web app's unique ID, source directory and actual running URL. Remove entries for libraries. If two apps declare the same port, setup keeps both and adds a comment. Check which one is running. A port that no file declares is marked as a framework default.
+
+Run `pnpm exec clearview discover` to preview the planned pages. Automatic route discovery supports Next.js, React Router and Vue Router. A detected build tool such as Vite does not identify your router. If pages are missing, add explicit [screens and route parameters](configuration.md). Run `pnpm exec clearview doctor` to check the setup before capture.
 
 ## 3. Pages behind a sign-in
 

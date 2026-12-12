@@ -6,8 +6,8 @@ export function journeyTrace(config, id) {
   const flow = (loadManifest(config).flows ?? []).find((item) => item.id === id || item.name === id);
   if (!flow) return null;
   return {
-    id: flow.id, name: flow.name, capturedAt: flow.capturedAt, device: flow.device,
-    steps: flow.steps.map(({ n, name, t, file, trace }) => ({ n, name, t, file, trace: trace ?? null })),
+    id: flow.id, name: flow.name, mode: flow.mode ?? 'live', capturedAt: flow.capturedAt, device: flow.device,
+    steps: flow.steps.map(({ n, name, t, file, trace, checks, resources, elapsedMs }) => ({ n, name, t, file, trace: trace ?? null, checks: checks ?? [], resources: resources ?? null, elapsedMs: elapsedMs ?? null })),
   };
 }
 

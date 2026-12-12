@@ -33,13 +33,13 @@ export default {
       description: 'Three-step sign-up; the video shows the step transitions.',
       trace: { routes: ['/signup', '/api/plans', '/api/plans/:tier'], phases: ['lookup', 'encode'] },
       run: async ({ step, click, sleep }) => {
-        await step('Your name');
+        await step('Your name', { expect: [{ label: 'Name field is available', visible: '[data-step="1"] input' }] });
         await click([/^continue$/], 'Continue');
         await sleep(500);
-        await step('Pick a plan');
+        await step('Pick a plan', { expect: [{ label: 'Plan lookup ran', request: { route: '/api/plans', status: 200 }, phase: 'lookup' }, { label: 'Plan selection is visible', visible: '[data-step="2"] button' }] });
         await click([/starter/], 'Choose Starter');
         await sleep(500);
-        await step('All set');
+        await step('All set', { expect: [{ label: 'Selected plan was returned', request: { route: '/api/plans/:tier', status: 200 } }, { label: 'Welcome message is visible', visible: '[data-step="3"] p' }] });
       },
     },
   ],

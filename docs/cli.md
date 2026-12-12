@@ -5,13 +5,16 @@ Run `clearview help` for the short version. All commands accept `-c, --config <f
 | Command | What it does |
 |---|---|
 | `clearview` | First run: same as `setup`. Afterwards: same as `up`. |
-| `clearview setup [--agents] [--force]` | Detect apps and schemas, write `clearview.config.mjs`, update `.gitignore`; `--agents` adds notes to `AGENTS.md`/`CLAUDE.md`. |
+| `clearview scan [--root dir] [--fresh] [--json]` | Index files, packages, apps and connections. Needs no config. Exit code 3 means the scan was partial, 130 cancelled. |
+| `clearview project <question>` | Ask about the index. `clearview project help` lists every question. Exit code 1 means no answer, 2 an unknown question. See [Understand a project](explore.md). |
+| `clearview setup --preview [--app id,id] [--json]` | Show what was detected and the config that would be written. Writes nothing. |
+| `clearview setup [--agents] [--force] [--app id,id]` | Detect apps and schemas, write `clearview.config.mjs`, update `.gitignore`; `--agents` adds notes to `AGENTS.md`/`CLAUDE.md`. |
 | `clearview up [--no-serve] [--no-deps]` | Capture, journeys, map, audit, build, then serve. |
 | `clearview doctor` | Check config, browser, that apps answer, and that credentials resolve. |
 | `clearview discover [--json]` | List routes found in code and the screens that will be captured. |
-| `clearview capture [--app id] [--device name] [--only regex]` | Screenshot pages with checks. |
+| `clearview capture [--app id] [--device name] [--only regex] [--scenario name\|all]` | Screenshot pages with checks. `--scenario` uses a named sample state. |
 | `clearview devices [--json]` | List additional presets and their viewport dimensions. |
-| `clearview flows [--flow name]` | Run journeys. |
+| `clearview flows [--flow name] [--scenario name] [--check]` | Run journeys. `--check` exits nonzero when an expectation is not met. |
 | `clearview trace "<journey>" [--json]` | Read actions, request metadata and available backend phases for a recorded journey. |
 | `clearview settings [--only <name>] [--json]` | Find environment variable names, declarations and uses from the infrastructure map. |
 | `clearview map` | Databases and infrastructure. |
@@ -22,16 +25,19 @@ Run `clearview help` for the short version. All commands accept `-c, --config <f
 | `clearview serve [--port 6450]` | Serve the gallery and the notes API on 127.0.0.1. |
 | `clearview coverage [--json]` | Routes in code versus captured. |
 | `clearview tasks [--agent a] [--state s] [--json]` | List tasks. |
-| `clearview tasks next --agent a` | Print the next brief and mark it started. |
+| `clearview tasks next --agent a [--request id]` | Claim the next task and print its brief. Two agents never get the same one. Repeating a request ID returns the same task. |
+| `clearview tasks add --target <file\|id> --text t [--scope a,b] [--after id] [--contract file]` | Create a task without a screenshot. |
 | `clearview tasks brief <id>` | Print a brief. |
-| `clearview tasks start <id> --agent a` | Mark started. |
-| `clearview tasks done <id> --agent a [--note t] [--output file]… [--final]` | Hand work back. |
+| `clearview tasks start <id> --agent a [--minutes n]` | Claim one task. Fails if someone else holds it or it waits for another task. |
+| `clearview tasks renew <id> --agent a` / `release <id>` | Keep or give back a claim. |
+| `clearview tasks done <id> --agent a [--note t] [--output file]… [--claim id] [--request id] [--stdin] [--final]` | Hand work back. `--stdin` reads a JSON handoff with `changed`, `checks`, `risks` and `next`. |
 | `clearview tasks approve <id>` / `reopen <id> [--note t]` / `assign <id> --to a` | Review and reassign. |
 | `clearview review list [--open] [--json]` | List notes. |
 | `clearview review add --screen id --device d --x 0.5 --y 0.2 --text t [--link url]…` | Add a note from the command line. |
 | `clearview review reply <id> --text t` | Reply. |
 | `clearview review resolve <id> [--note t]` / `reopen <id>` | Close or reopen. |
 | `clearview review import <file>` | Merge notes exported from the browser. |
+| `clearview review recover` | Restore notes from the last valid local copy when `comments.json` is damaged. The damaged file is kept. |
 | `clearview review md` | Rewrite `REVIEW.md` and `TASKS.md`. |
 | `clearview mcp` | MCP server over stdio. |
 | `clearview agents` | Refresh the Clear View block in `AGENTS.md`/`CLAUDE.md`. |

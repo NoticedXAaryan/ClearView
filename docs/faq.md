@@ -1,7 +1,13 @@
 # FAQ
 
 **Does Clear View send my screenshots or code anywhere?**
-No. It runs on your machine and only talks to the apps you configure (and npm when auditing packages). There is no telemetry.
+The gallery and saved captures are local. There is no telemetry. Live capture contacts your configured apps, and dependency audits can contact package registries. Optional features such as [online reference previews](reference-lab.md) contact external providers. Check the provider and what you choose to send before using an integration.
+
+**Setup found the wrong apps or ports. Can I still use it?**
+Yes. Edit the app list, assign each app a unique ID and check each running URL. List individual pages in [configuration](configuration.md) if route discovery misses them. Preview the plan with `pnpm exec clearview discover`.
+
+**The backend is down. What can I inspect?**
+Open saved captures or use a [fixture journey](simulation.md). A passing fixture shows how the page handles sample data. Verify the live service separately when it becomes available.
 
 **Will it change data in my app?**
 Capturing only opens pages. Journeys can click and type because you write them; point them at a test environment.

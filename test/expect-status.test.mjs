@@ -21,3 +21,13 @@ test('expectStatus reports a different status, including a 200', () => {
   assert.equal(issues[0].kind, 'http');
   assert.match(issues[0].message, /HTTP 200, expected 404/);
 });
+
+test('request failures keep timing and replace generic browser errors for the same status', () => {
+  const message = '503 GET /api/queue';
+  const timing = { firstMs: 20, lastMs: 90, count: 2 };
+  const issues = issuesFor({ status: 200, events: {
+    console: ['Failed to load resource: the server responded with a status of 503 (Unavailable)'],
+    requests: [message], timing: new Map([['requests/' + message, timing]]),
+  } });
+  assert.deepEqual(issues, [{ kind: 'request', severity: 'warn', message, ...timing }]);
+});

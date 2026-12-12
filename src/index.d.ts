@@ -32,14 +32,23 @@ export interface Screen {
   expectStatus?: number;
 }
 
+export interface FixtureResponse { path: string; method?: string; status?: number; contentType?: string; body?: string | Uint8Array; json?: unknown; delayMs?: number; hang?: boolean }
+
 export interface App {
+  /** Capture only this configured device and preserve its viewport aspect ratio. */
+  nativeDevice?: string;
+  /** Fulfil all browser HTTP requests from these public synthetic responses. */
+  fixtures?: FixtureResponse[];
+  /** Named states for the fixture responses above, for example empty, slow or failed. */
+  scenarios?: Record<string, { label?: string; fixtures?: FixtureResponse[]; visible?: string; delayMs?: number; offline?: boolean }>;
+  openapi?: { paths: Record<string, any>; [key: string]: unknown };
   name: string;
   id?: string;
   baseUrl: string;
   publicOrigin?: string;
   description?: string;
   devices?: string[];
-  discover?: { dir: string; framework?: 'next' | 'react-router' | 'auto'; exclude?: (string | RegExp)[]; capture?: boolean };
+  discover?: { dir: string; framework?: 'next' | 'react-router' | 'vue-router' | 'auto'; exclude?: (string | RegExp)[]; capture?: boolean };
   params?: Record<string, string | string[] | Record<string, string | string[]>>;
   public?: (string | RegExp)[];
   exclude?: (string | RegExp)[];
@@ -55,7 +64,7 @@ export type AuthProfile =
 export interface FlowContext {
   page: any;
   context: any;
-  step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean }) => Promise<any>;
+  step: (name?: string, opts?: { page?: any; device?: string; settleMs?: number; fullPage?: boolean; expect?: StepExpectation[] }) => Promise<any>;
   click: (patterns: RegExp | string | (RegExp | string)[], label?: string) => Promise<string | null>;
   clickText: (page: any, patterns: RegExp | string | (RegExp | string)[]) => Promise<string | null>;
   openPage: (opts?: { device?: string; auth?: string | null }) => Promise<any>;
@@ -63,9 +72,15 @@ export interface FlowContext {
   secret: (s: Secret) => any;
   log: (...args: any[]) => void;
   app: App | null;
+  scenario: string | null;
   baseUrl?: string;
   device: string;
 }
+
+export type StepExpectation = { label: string; phase?: string; maxMs?: number } & (
+  { visible: string } | { operationId: string; status?: number; contract?: boolean } |
+  { request: { route: string; method?: string; status?: number } }
+);
 
 export interface Flow {
   name: string;
@@ -75,7 +90,7 @@ export interface Flow {
   startPath?: string;
   startUrl?: string;
   video?: boolean;
-  trace?: false | { routes?: string[]; phases?: string[] };
+  trace?: false | { routes?: string[]; phases?: string[]; /** Response header whose digest links a request to an imported trace. */ correlation?: string };
   description?: string;
   run: (ctx: FlowContext) => Promise<void>;
 }
@@ -112,6 +127,17 @@ export interface Config {
   browser?: { headless?: boolean; channel?: string; executablePath?: string; args?: string[]; ignoreHTTPSErrors?: boolean };
   assets?: { models: Record<string, { label?: string; format?: 'png' | 'glb'; type?: 'comfyui'; url?: string; workflow?: string; textNode?: string; outputNode?: string; generate?: (input: { task: any; brief: string; format: 'png' | 'glb' }) => Buffer | Promise<Buffer> }> };
   plugins?: (string | Plugin)[];
+  /** Source index settings. `exclude` uses .gitignore syntax; `docs` chooses which guides the Documents view may show. */
+  project?: { exclude?: string[]; maxFiles?: number; docs?: { include?: string[]; exclude?: string[] } };
 }
+
+export type ProjectOperation = 'summary' | 'find' | 'explain' | 'path' | 'impact' | 'changes' | 'why' | 'context' | 'step' | 'investigate' | 'working' | 'runbook' | 'docs' | 'tests';
+export interface ProjectAnswer { schemaVersion: number; snapshot?: string | null; answer?: string; unknown?: string[]; truncated?: boolean; nextCursor?: string | null; error?: { code: string; message: string }; next?: { action: string; [key: string]: unknown } | null; [key: string]: unknown }
+/** Read the source index. `scan` writes only inside Clear View's output folder. */
+export function openProject(config: Config | null, options?: { root?: string }): {
+  scan(options?: { signal?: AbortSignal; fresh?: boolean; write?: boolean; onProgress?: (progress: { stage: string; files: number }) => void }): Promise<{ index: any; stats: any }>;
+  run(operation: ProjectOperation, args?: Record<string, unknown>): Promise<ProjectAnswer>;
+  snapshot(): any | null;
+};
 
 export function defineConfig(config: Config): Config;

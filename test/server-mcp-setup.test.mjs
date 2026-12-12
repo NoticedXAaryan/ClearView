@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createServer } from '../src/review/server.mjs';
 import { runMcp } from '../src/agents/mcp.mjs';
+import { addComment, updateComment } from '../src/review/store.mjs';
 import { normalizeConfig } from '../src/config.mjs';
 import { detectApps, setup, writeAgentDocs } from '../src/setup.mjs';
 import { scanSecrets } from '../src/analyze/audit.mjs';
@@ -41,10 +42,12 @@ test('review server saves notes, refuses cross-site writes and foreign hosts, an
     assert.equal((await (await fetch(base + '/api/review')).json()).comments[0].id, c.id);
     const evil = await fetch(base + '/api/comments', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.test' }, body: JSON.stringify({ screen: 's', text: 'x' }) });
     assert.equal(evil.status, 403);
-    for (const endpoint of ['/api/capture', '/api/agents']) {
+    for (const endpoint of ['/api/capture', '/api/agents', '/api/journeys/run']) {
       const reply = await fetch(base + endpoint, { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://evil.test' }, body: '{}' });
       assert.equal(reply.status, 403);
     }
+    assert.equal((await fetch(base + '/api/journeys/run', { method: 'POST', body: '{}' })).status, 415);
+    assert.equal((await fetch(base + '/api/journeys/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"flow":"unknown"}' })).status, 404);
     assert.equal(await rawGet(base, '/api/review', { host: 'attacker.test' }), 403);
     assert.notEqual(await rawGet(base, '/../../secret.txt', {}), 200);
     const trav = await fetch(base + '/..%2F..%2Fsecret.txt');
@@ -76,6 +79,41 @@ test('MCP server answers initialize, lists tools and runs them', async () => {
   assert.match(byId[3].result.content[0].text, /"owner": "codex"/);
   assert.match(byId[4].result.content[0].text, /# Task c_/);
   assert.equal(byId[5].error.code, -32601);
+});
+
+test('MCP review subscription surfaces edits made in the workspace', { timeout: 5000 }, async () => {
+  const config = cfg(tmp());
+  const note = addComment(config.review.dir, { screen: 'web/home', text: 'Old request' });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const done = runMcp(config, { input, output });
+  const send = (message) => input.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  let deadline;
+  try {
+    const notice = new Promise((resolve, reject) => {
+      deadline = setTimeout(() => reject(new Error('No review update arrived')), 3000);
+      output.on('data', (bytes) => {
+        const message = JSON.parse(bytes);
+        if (message.id === 1) {
+          updateComment(config.review.dir, note.id, { text: 'New request', acceptance: 'The new control is labelled' });
+        }
+        if (message.method === 'notifications/resources/updated') resolve(message.params.uri);
+      });
+    });
+    const uri = 'clearview://review/tasks';
+    send({ id: 1, method: 'resources/subscribe', params: { uri } });
+    assert.equal(await notice, uri);
+    const brief = new Promise((resolve) => output.on('data', (bytes) => {
+      const message = JSON.parse(bytes);
+      if (message.id === 2) resolve(message.result.content[0].text);
+    }));
+    send({ id: 2, method: 'tools/call', params: { name: 'clearview_task_brief', arguments: { id: note.id } } });
+    assert.match(await brief, /The new control is labelled/);
+  } finally {
+    clearTimeout(deadline);
+    input.end();
+    await done;
+  }
 });
 
 test('setup detects apps and ports, writes config, gitignore and agent notes idempotently', () => {

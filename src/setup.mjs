@@ -1,30 +1,33 @@
 // `clearview setup`: look at a project and write a working clearview.config.mjs without asking questions.
-// Finds web apps (Next.js, Vite, Remix, Astro, SvelteKit, Nuxt, plain Node servers), their dev ports, schema files
-// and deploy files. Optionally adds a Clear View section to the project's AGENTS.md and CLAUDE.md.
+// Detection is shared with `clearview scan` and the project map (src/project/), so all three agree. Nothing is started,
+// and an address that was only guessed is labelled as a guess.
 import fs from 'node:fs';
 import path from 'node:path';
-import { walk } from './util/common.mjs';
+import { slug } from './util/common.mjs';
 import { detectDatabases } from './map/index.mjs';
+import { describeProject } from './project/packages.mjs';
+import { inventorySync } from './project/inventory.mjs';
 
-const FRAMEWORK_PORT = { next: 3000, vite: 5173, astro: 4321, '@sveltejs/kit': 5173, nuxt: 3000, '@remix-run/dev': 3000, 'react-scripts': 3000 };
+const describe = (root) => describeProject(root, inventorySync(root).files);
 
-export function detectApps(root) {
-  const apps = [];
-  for (const rel of walk(root, (r, name) => name === 'package.json')) {
-    let pkg; try { pkg = JSON.parse(fs.readFileSync(path.join(root, rel), 'utf8')); } catch { continue; }
-    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
-    const framework = Object.keys(FRAMEWORK_PORT).find((f) => deps[f]);
-    if (!framework) continue;
-    const dir = path.posix.dirname(rel);
-    const scripts = Object.values(pkg.scripts ?? {}).join(' ');
-    const port = Number(scripts.match(/(?:--port[=\s]+|-p\s+|PORT=)(\d{2,5})/)?.[1] ?? FRAMEWORK_PORT[framework]);
-    const name = (pkg.name ?? path.basename(path.resolve(root, dir))).replace(/^@[^/]+\//, '');
-    apps.push({ name: name.replace(/[-_]/g, ' ').replace(/^\w/, (c) => c.toUpperCase()), id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), dir, port, framework: framework === 'next' ? 'next' : framework === 'vite' ? 'react-router' : 'auto' });
+/** Web apps found in a project, with stable IDs and the addresses their own files declare. */
+export function detectApps(root, project = describe(root)) {
+  const byId = new Map(project.packages.map((p) => [p.id, p]));
+  const apps = project.targets.filter((t) => t.kind === 'web' || (t.kind === 'api' && ['app', 'pages'].some((d) => fs.existsSync(path.join(root, t.dir, d))))).filter((t) => byId.get(t.package).membership !== 'excluded').map((t) => {
+    const pkg = byId.get(t.package);
+    const full = pkg.name ?? path.basename(path.resolve(root, t.dir));
+    const port = t.ports[0] ?? null;
+    return { target: t.id, full, name: full.replace(/^@[^/]+\//, ''), dir: t.dir, port: port?.port ?? null, portBasis: port?.basis ?? null, framework: t.router === 'next' ? 'next' : t.router ?? (t.kind === 'api' ? 'next' : 'auto'), router: t.router, ui: t.framework, confidence: t.confidence };
+  });
+  // Short names stay short. When two apps share one, use the scope, then the folder.
+  const count = (key) => { const n = new Map(); for (const a of apps) n.set(key(a), (n.get(key(a)) ?? 0) + 1); return n; };
+  const short = count((a) => slug(a.name)), scoped = count((a) => slug(a.full));
+  for (const a of apps) {
+    a.id = short.get(slug(a.name)) === 1 ? slug(a.name) : scoped.get(slug(a.full)) === 1 ? slug(a.full) : slug(a.dir);
+    a.name = (a.id === slug(a.name) ? a.name : a.full.replace(/^@/, '').replace('/', ' ')).replace(/[-_]/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+    a.conflict = apps.filter((b) => b !== a && a.port && b.port === a.port).map((b) => b.full);
   }
-  // Same port twice (common when every app uses the framework default): number them so the config is valid.
-  const used = new Set();
-  for (const a of apps) { while (used.has(a.port)) a.port++; used.add(a.port); }
-  return apps;
+  return apps.map(({ full, ...a }) => a);
 }
 
 export function renderConfig(root, apps, dbs) {
@@ -32,9 +35,9 @@ export function renderConfig(root, apps, dbs) {
   const appBlocks = apps.map((a) => `    {
       name: ${q(a.name)},
       id: ${q(a.id)},
-      baseUrl: 'http://localhost:${a.port}',
-      discover: { dir: ${q(a.dir)}${a.framework !== 'auto' ? `, framework: ${q(a.framework)}` : ''} },
-      // params: { id: '1' },            // values for dynamic routes like /items/[id]
+${a.conflict?.length ? `      // Port ${a.port} is also claimed by ${a.conflict.join(', ')}. Check this address before capturing.\n` : a.portBasis === 'declared' ? '' : a.port ? `      // ${a.port} is the framework default, not a port declared in this project. Check it.\n` : '      // No port is declared in this project. Set the address your app uses.\n'}      baseUrl: 'http://localhost:${a.port ?? 3000}',
+      discover: { dir: ${q(a.dir)}${['next', 'react-router', 'vue-router'].includes(a.framework) ? `, framework: ${q(a.framework)}` : ''} },
+${['next', 'react-router', 'vue-router'].includes(a.framework) ? '' : `      // We found ${a.ui ?? 'a web app'} but no supported router. List the pages to capture.\n      screens: [{ name: 'Home', path: '/' }],\n`}      // params: { id: '1' },            // values for dynamic routes like /items/[id]
       // public: ['/login'],             // pages to capture signed out when auth is set
       // auth: 'user',                   // sign in with the profile below
       // screens: [{ name: 'Settings · Billing tab', path: '/settings?tab=billing' }],
@@ -44,7 +47,8 @@ export function renderConfig(root, apps, dbs) {
 export default {
   name: ${q(path.basename(path.resolve(root)))},
   apps: [
-${appBlocks || `    { name: 'Web', id: 'web', baseUrl: 'http://localhost:3000', discover: { dir: '.' } },`}
+${appBlocks || `    // No web app was found. You can still browse files, packages and connections with \`clearview serve\`.
+    // To capture a site, add: { name: 'Web', id: 'web', baseUrl: 'http://localhost:<port>', screens: [{ name: 'Home', path: '/' }] },`}
   ],
   auth: {
     // user: { type: 'form', loginUrl: 'http://localhost:3000/login', username: { env: 'CLEARVIEW_USER' }, password: { env: 'CLEARVIEW_PASSWORD' } },
@@ -67,6 +71,21 @@ ${dbs.map((d) => `      ${JSON.stringify(d.type === 'prisma' ? { type: 'prisma',
 `;
 }
 
+/** What setup would do, without writing anything. An existing config is never merged into; new apps come as a fragment. */
+export function previewSetup(root = process.cwd(), { apps: chosen } = {}) {
+  const project = describe(root);
+  const found = detectApps(root, project);
+  const apps = chosen?.length ? found.filter((a) => chosen.includes(a.id) || chosen.includes(a.target)) : found;
+  const existing = ['clearview.config.mjs', 'clearview.config.js', 'clearview.config.json'].find((f) => fs.existsSync(path.join(root, f))) ?? null;
+  const dbs = detectDatabases(root);
+  const text = renderConfig(root, apps, dbs);
+  return {
+    root, existing, apps, others: project.targets.filter((t) => !found.some((a) => a.target === t.id)).map((t) => ({ id: t.id, kind: t.kind, framework: t.framework, dir: t.dir })), conflicts: project.conflicts, diagnostics: project.diagnostics,
+    writes: existing ? [] : ['clearview.config.mjs', '.gitignore'],
+    ...(existing ? { fragment: text.slice(text.indexOf('  apps: ['), text.indexOf('  auth: {')).trimEnd(), note: `${existing} is left as it is. Copy what you need from this fragment.` } : { config: text }),
+  };
+}
+
 const MARK_START = '<!-- clearview:start -->';
 const MARK_END = '<!-- clearview:end -->';
 
@@ -76,6 +95,7 @@ export const AGENT_SECTION = `${MARK_START}
 This project uses [Clear View](https://github.com/NoticedXAaryan/ClearView). People leave notes on screenshots; each note
 is a task for an agent. Codex makes images, icons and animation assets; Claude Code changes code.
 
+- Find code before opening files: \`pnpm exec clearview project find "<name>"\`, then \`project explain <id>\` or \`project impact <file>\`. Answers are short, cite files and say what is unknown.
 - See the product: \`.clearview/index.json\` (every screen → route, source file, screenshot, findings) and \`.clearview/HEALTH.md\`.
 - Get work: \`pnpm exec clearview tasks next --agent <codex|claude>\` prints a full brief (or use the \`clearview\` MCP server).
 - Hand back: \`pnpm exec clearview tasks done <id> --agent <name> --note "what changed" [--output <file>]\`.
@@ -107,9 +127,10 @@ export function ensureGitignore(root) {
   return missing;
 }
 
-export function setup(root = process.cwd(), { agents = false, force = false } = {}) {
+export function setup(root = process.cwd(), { agents = false, force = false, apps: chosen } = {}) {
   const file = path.join(root, 'clearview.config.mjs');
-  const apps = detectApps(root);
+  const found = detectApps(root);
+  const apps = chosen?.length ? found.filter((a) => chosen.includes(a.id) || chosen.includes(a.target)) : found;
   const dbs = detectDatabases(root);
   const exists = fs.existsSync(file);
   if (!exists || force) fs.writeFileSync(file, renderConfig(root, apps, dbs));

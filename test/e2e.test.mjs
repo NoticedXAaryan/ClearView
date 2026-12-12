@@ -16,7 +16,47 @@ import { startWebServers } from '../src/util/webserver.mjs';
 import { launch } from '../src/capture/browser.mjs';
 import { serve } from '../src/review/server.mjs';
 import { loadReview } from '../src/review/store.mjs';
+import { completeTask } from '../src/agents/tasks.mjs';
 import { mcpTools } from '../src/agents/mcp.mjs';
+
+test('an unrecorded fixture journey opens its failed step and fills the review request', { skip: process.env.CLEARVIEW_E2E !== '1', timeout: 90000 }, async () => {
+  const config = await loadConfig(fileURLToPath(new URL('../examples/basic/fixture.config.mjs', import.meta.url)));
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'clearview-first-journey-'));
+  config.outDir = out;
+  config.review.dir = path.join(out, 'review');
+  const scenario = config.flows[0];
+  const run = scenario.run;
+  scenario.run = async (context) => {
+    await run(context);
+    await context.step('Delivery confirmed', { expect: [{ label: 'Delivery receipt appears', visible: '#delivery-receipt' }] });
+  };
+  let browser, server;
+  try {
+    buildGallery(config);
+    const service = await serve(config, { port: 0 });
+    server = service.server;
+    browser = await launch(config);
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    await page.goto(service.url + '#flows');
+    await page.getByRole('button', { name: 'Run ' + scenario.name }).click();
+    await page.getByRole('heading', { name: 'Step 3 · Delivery confirmed' }).waitFor();
+    await page.getByText('Sample data, not the live service', { exact: true }).waitFor();
+    await page.getByText('Failed', { exact: true }).waitFor();
+    await page.getByText('Browser resources', { exact: true }).click();
+    await page.getByText('Estimated JavaScript heap', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Request a fix', exact: true }).click();
+    const composer = page.getByRole('dialog', { name: 'Request a fix' });
+    assert.equal(await composer.getByLabel('Acceptance check (optional)').inputValue(), 'Delivery receipt appears');
+    await composer.getByRole('button', { name: 'Save note' }).click();
+    const note = loadReview(config.review.dir).comments[0];
+    assert.equal(note.step, 3);
+    assert.match(note.evidence.message, /Fixture run.*Delivery receipt appears/);
+  } finally {
+    await browser?.close();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -96,13 +136,19 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       await area.waitFor({ state: 'hidden' });
       await page.locator('.area.drawing').waitFor({ state: 'detached' });
 
-      const board = page.getByRole('button', { name: /Agent board/ });
+      const board = page.getByRole('button', { name: /^Changes/ });
       await board.click();
       assert.equal(await page.getByRole('region', { name: 'To do' }).locator('article').count(), 2);
       assert.equal(await page.locator('.agent-guide').evaluate((element) => element.open), false);
 
-      await page.getByRole('button', { name: 'Overview' }).click();
-      await page.getByRole('heading', { name: 'Overview', level: 1 }).waitFor();
+      await page.getByRole('button', { name: 'Home', exact: true }).click();
+      await page.getByRole('heading', { name: 'Home', level: 1 }).waitFor();
+      await page.getByRole('navigation', { name: 'Testing workflow' }).getByRole('button', { name: /Follow a journey/ }).click();
+      await page.getByRole('tablist', { name: 'Journey view' }).waitFor();
+      await page.getByRole('button', { name: 'Home', exact: true }).click();
+      await page.getByRole('button', { name: 'Inspect finding', exact: true }).click();
+      await page.getByRole('tab', { name: 'Checks', selected: true }).waitFor();
+      await page.getByRole('button', { name: 'Home', exact: true }).click();
       await page.getByRole('button', { name: 'Browse screens', exact: true }).click();
       await page.getByRole('searchbox', { name: 'Find a screen' }).fill('Pricing');
       await page.getByRole('button', { name: /Pricing.*Captured/ }).click();
@@ -115,7 +161,7 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       assert.equal(await page.locator('.compare-image').count(), 2);
       assert.equal(fs.existsSync(path.join(out, 'shots/web/pricing-galaxy-s24.png')), true);
 
-      await page.getByRole('button', { name: 'Integrations', exact: true }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByText('Register a custom agent', { exact: true }).click();
       await page.getByLabel('Agent name').fill('Studio reviewer');
       await page.getByLabel('Agent ID').fill('studio-reviewer');
@@ -124,7 +170,7 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       await page.getByLabel('Design owner', { exact: true }).selectOption('studio-reviewer');
       await page.getByRole('status').filter({ hasText: 'Routing saved' }).waitFor();
 
-      await page.getByRole('button', { name: 'Reference lab', exact: true }).click();
+      await page.getByRole('button', { name: 'Open Reference lab', exact: true }).click();
       await page.getByRole('button', { name: 'Collapse sidebar' }).click();
       await page.getByRole('button', { name: 'Hide sidebar' }).click();
       assert.equal(await page.locator('#navigation').isVisible(), false);
@@ -145,7 +191,7 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       const research = page.getByRole('dialog', { name: 'Add a note' });
       assert.equal(await research.getByLabel('Assign note to').inputValue(), 'studio-reviewer');
       await research.getByRole('button', { name: 'Save note' }).click();
-      await page.getByRole('heading', { name: 'Agent board', level: 1 }).waitFor();
+      await page.getByRole('heading', { name: 'Changes', level: 1 }).waitFor();
       const claimed = mcpTools(config).clearview_next_task.run({ agent: 'studio-reviewer' });
       assert.match(claimed.content[0].text, /mobile checkout button/);
       assert.equal(loadReview(config.review.dir).comments.find((c) => c.owner === 'studio-reviewer').state, 'doing');
@@ -153,6 +199,25 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       await page.getByRole('region', { name: 'In progress', exact: true }).getByText(/mobile checkout button/).waitFor();
 
       await page.getByRole('button', { name: 'Journeys', exact: true }).click();
+      const rerunResponse = page.waitForResponse((response) => response.url().endsWith('/api/journeys/run'), { timeout: 60000 });
+      await page.getByRole('button', { name: 'Run journey', exact: true }).click();
+      await page.getByRole('button', { name: 'Running journey…', exact: true }).waitFor();
+      assert.equal((await rerunResponse).status(), 200);
+      await page.getByRole('status').filter({ hasText: 'Journey recorded' }).waitFor();
+      await page.getByRole('heading', { name: 'Your name → All set', exact: true }).waitFor();
+      await page.waitForFunction(() => document.querySelector('.journey-player video')?.readyState >= 1);
+      const speed = page.getByRole('combobox', { name: 'Playback speed' });
+      for (const rate of [0.1, 2, 1]) {
+        await speed.selectOption(String(rate));
+        assert.equal(await page.locator('.journey-player video').evaluate((video) => video.playbackRate), rate);
+      }
+      await page.getByRole('button', { name: 'Add step note' }).press('Enter');
+      await page.getByRole('dialog', { name: 'Add a note' }).getByRole('button', { name: 'Cancel' }).click();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'journey fits a phone');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.emulateMedia({ colorScheme: 'light' });
       await page.getByRole('tab', { name: 'Requests' }).click();
       await page.getByRole('button', { name: '2. Pick a plan' }).click();
       await page.getByText('Clicked Continue', { exact: true }).waitFor();
@@ -160,7 +225,7 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       await page.getByText('Backend timings', { exact: true }).click();
       await page.getByText('lookup', { exact: true }).waitFor();
       assert.match(mcpTools(config).clearview_journey_trace.run({ journey: 'sign-up' }).content[0].text, /\/api\/plans\/:tier/);
-      await page.getByRole('button', { name: 'Project map', exact: true }).click();
+      await page.getByRole('button', { name: 'Explore', exact: true }).click();
       await page.getByRole('tab', { name: 'Settings' }).click();
       await page.getByRole('searchbox', { name: 'Find a setting' }).fill('DEMO_PASSWORD');
       await page.getByText('DEMO_PASSWORD', { exact: true }).waitFor();
@@ -171,7 +236,7 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       const nav = page.getByRole('button', { name: 'Open navigation' });
       await nav.press('Enter');
       assert.equal(await page.locator('.app').getAttribute('class'), 'app menu-open');
-      await page.getByRole('button', { name: 'Settings' }).press('Enter');
+      await page.getByRole('button', { name: 'Preferences' }).press('Enter');
       await page.getByRole('button', { name: 'Dark' }).press('Enter');
       assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
       await page.keyboard.press('Escape');
@@ -187,6 +252,9 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       await page.waitForFunction((last) => window.CLEARVIEW?.generatedAt && window.CLEARVIEW.generatedAt !== last, before);
       await page.goto(url + '#pages|web%2Fwide-table-checks-demo|phone|checks');
+      await page.getByRole('heading', { name: 'AI search readiness' }).waitFor();
+      await page.getByText(/conclusive automated rules passed/).waitFor();
+      await page.getByRole('heading', { name: 'Asset review' }).waitFor();
       const overflow = page.locator('.findings button').first();
       await overflow.click();
       await page.getByRole('button', { name: 'Request a fix' }).first().click();
@@ -198,11 +266,28 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       const saved = loadReview(config.review.dir).comments.find((x) => x.text.startsWith('Keep the table'));
       assert.ok(saved.evidence.message);
       assert.ok(fs.existsSync(path.join(config.outDir, saved.baseline.file)));
+      await page.getByRole('button', { name: 'Edit request' }).first().click();
+      const edit = page.getByRole('dialog', { name: 'Edit request' });
+      await edit.getByLabel('Acceptance check').fill('No horizontal scrolling on the selected phone. All columns are readable.');
+      await edit.getByRole('button', { name: 'Save', exact: true }).click();
+      await edit.waitFor({ state: 'detached' });
+      assert.match(loadReview(config.review.dir).comments.find((x) => x.id === saved.id).acceptance, /All columns are readable/);
       await page.goto(url + '#tasks');
       const card = page.locator('article').filter({ hasText: 'Keep the table' });
       await card.getByRole('button', { name: 'View brief' }).click();
       await page.getByRole('dialog', { name: 'Agent brief' }).getByText(/No horizontal scrolling/).waitFor();
       await page.keyboard.press('Escape');
+      completeTask(config.review.dir, saved.id);
+      await page.getByRole('button', { name: 'Refresh tasks' }).click();
+      await card.getByRole('button', { name: 'Check the fix' }).click();
+      await card.getByRole('button', { name: 'Accept fix' }).waitFor({ timeout: 30000 });
+      await card.getByLabel('Review reason').fill('The table still scrolls sideways.');
+      await card.getByRole('button', { name: 'Request changes' }).click();
+      await page.getByRole('region', { name: 'To do', exact: true }).locator('#task-' + saved.id).waitFor();
+      const checked = loadReview(config.review.dir).comments.find((item) => item.id === saved.id).attempts[0];
+      assert.equal(checked.decision.result, 'Changes requested');
+      assert.match(checked.comparison, /Page overflow: \d+px → \d+px/);
+      assert.ok(fs.existsSync(path.join(config.outDir, checked.candidate.file)));
       await page.goto(url + '#flows');
       await page.getByLabel('Report platform').selectOption('ios');
       await page.getByLabel('JUnit report').setInputFiles({ name: 'maestro.xml', mimeType: 'application/xml', buffer: Buffer.from('<testsuite><testcase name="Checkout"><failure>omitted details</failure></testcase></testsuite>') });

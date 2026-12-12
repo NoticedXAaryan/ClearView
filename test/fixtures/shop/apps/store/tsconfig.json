@@ -1,0 +1,4 @@
+{
+  // aliases are JSON with comments
+  "compilerOptions": { "paths": { "~/*": ["./src/*"] }, },
+}

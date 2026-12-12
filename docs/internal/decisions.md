@@ -63,3 +63,31 @@ Use publisher-controlled source URLs and opt-in previews. The WordPress director
 ## 017 — Public project identity
 
 The repository README is the homepage declared in the package metadata. Lead with the winged-eye mark, a capture from the bundled demo and a source-checkout walkthrough. Use the compact vector at favicon sizes.
+
+## 018 — Test the journey and retain review evidence
+
+Give the workspace three entry points for inspecting screens, following a journey and reviewing work. Use native dialogs for sliding editors and support the operating system's reduced-motion preference. Build route suggestions from observed links. Use explicit fixture responses and declared checkpoints for repeatable simulation. Persist the source of each run and the capture behind each review decision. Report missing measurements separately and require live observations for backend claims. Share request revisions through the existing review file and optional MCP resource subscriptions.
+
+## 019 — One source index, read as data
+
+**Problem.** Setup, the map and the agent index each detected packages differently. Two apps named `web` collided, Vite implied React Router, and duplicate ports were silently renumbered.
+
+**Choice.** `src/project/` enumerates files once and derives packages, targets, symbols and connections from them. Setup, map, CLI, gallery and MCP all read it. Project code is never executed. `@babel/parser` 7 reads syntax; regular expressions mistook comments and strings for imports, and TypeScript's compiler is a much larger install. Version 8 needs a newer Node than we support.
+
+**Storage.** JSON generations in `.clearview/project/`, published by renaming a folder and then a pointer. At 50,000 files a warm answer took 10.5 ms (p95), so an embedded database was not worth the dependency. Each generation is about 67 MB at that size.
+
+**Trade-offs.** Linking runs over the whole project on every scan. That keeps incremental and fresh results identical, and costs about 4 s at 50,000 files with pauses of up to 2 s. Move linking to a worker if people report it. Reading `.vue` files covers scripts, not templates.
+
+**Rollback.** Delete `.clearview/project/`. Notes and corrections are elsewhere.
+
+## 020 — Say what a connection rests on
+
+Every connection has a basis: declared, in source, convention, likely, sample data or trace. A matching route is only likely. An endpoint counts as having run only when a trace with the same correlation ID was imported, and never for a fixture run. Traces join by ID, not by time or name. Correlation values are stored as digests.
+
+## 021 — Lead with a work list and its evidence
+
+Home shows a list of work with the evidence for the selected row. The alternative led with one large capture. The list handles several apps and several failures without hiding any, and the capture stays beside it. This was compared in internal walkthroughs only; no outside developer has tested it. Destinations were cut from nine to seven. Health, Reference lab and the individual screen keep their old links.
+
+## 022 — Writers take turns
+
+Review changes run inside one lock: read, change, check, publish, refresh Markdown. Replacing a file atomically does not stop two writers from losing each other's work. The lock is a file in the review folder, so it covers every process that shares that folder and nothing beyond it. A lock left by a process that no longer exists is removed. Claims expire after two hours by default and are never taken over without an explicit request.

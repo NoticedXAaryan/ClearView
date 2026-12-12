@@ -6,10 +6,12 @@ import { readCrawlerPolicy } from '../analyze/crawler-policy.mjs';
 //   Codex:        ~/.codex/config.toml →  [mcp_servers.clearview]  command = "pnpm"  args = ["exec", "clearview", "mcp", "-c", "/path/to/clearview.config.mjs"]
 import packageInfo from '../../package.json' with { type: 'json' };
 import path from 'node:path';
+import fs from 'node:fs';
 import readline from 'node:readline';
 import { loadManifest } from '../capture/capture.mjs';
 import { loadReview, addComment, updateComment } from '../review/store.mjs';
-import { listTasks, nextTask, startTask, completeTask, taskBrief, rolesFor } from './tasks.mjs';
+import { claimNext, completeTask, ensureTask, listTasks, rolesFor, startTask, taskBrief, updateClaim } from './tasks.mjs';
+import { openProject, OPERATIONS } from '../project/index.mjs';
 import { readJson, toPosix } from '../util/common.mjs';
 import { readSearchPerformance } from '../analyze/search-performance.mjs';
 import { journeyTrace, projectSettings } from '../analyze/inspect.mjs';
@@ -20,8 +22,37 @@ export function mcpTools(config) {
   const meta = () => ({ manifest: loadManifest(config), roles: rolesFor(config), galleryRel: toPosix(path.relative(config.review.dir, config.outDir)) || '.' });
   const index = () => readJson(path.join(config.outDir, 'index.json'), null);
   const text = (value) => ({ content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
+  // New tools answer without indentation: the same facts for fewer tokens.
+  const compact = (value) => text(JSON.stringify(value));
+  const project = openProject(config, { tasks: () => { const roles = rolesFor(config); return loadReview(config.review.dir).comments.map((c) => ensureTask(c, roles)); } });
+  const snapshot = () => project.snapshot()?.snapshot ?? undefined;
   const s = (props, required = []) => ({ type: 'object', properties: props, required });
   return {
+    clearview_project: {
+      description: `Ask about the source without reading files. Read-only; never claims a task. Answers cite path:line, list what is unknown and fit \`budget\` tokens. Start with op "find" or "summary".\n${Object.entries(OPERATIONS).map(([k, v]) => `${k}: ${v}`).join('\n')}`,
+      inputSchema: s({
+        op: { type: 'string', enum: Object.keys(OPERATIONS) }, query: { type: 'string' }, target: { type: 'string', description: 'File path, symbol, package, route, table or an ID from an earlier answer' }, targets: { type: 'array', items: { type: 'string' } },
+        kind: { type: 'string' }, scope: { type: 'string', description: 'App ID or package name' }, from: { type: 'string' }, to: { type: 'string' }, since: { type: 'string' }, changed: { type: 'boolean' }, dependency: { type: 'string' }, task: { type: 'string' },
+        journey: { type: 'string' }, step: { type: 'number' }, id: { type: 'string' }, path: { type: 'string' }, check: { type: 'boolean' }, depth: { type: 'number' }, limit: { type: 'number' }, cursor: { type: 'string' }, budget: { type: 'number' },
+      }, ['op']),
+      run: async ({ op, ...args }) => {
+        if (!project.snapshot() && !['investigate', 'working'].includes(op)) await project.scan();
+        return compact(await project.run(op, { budget: { summary: 600, context: 1800 }[op] ?? 1500, ...args }));
+      },
+    },
+    clearview_rescan: {
+      description: 'Refresh the source index after edits. Only changed files are read again.',
+      inputSchema: s({}),
+      run: async () => { const before = snapshot(); const { index, stats } = await project.scan(); return compact({ snapshot: index.snapshot, previous: before ?? null, parsed: stats.parsed, complete: index.complete }); },
+    },
+    clearview_claim: {
+      description: 'Claim, renew or release one task by ID. Fails without side effects when someone else holds it. Pass `request` to make a retry safe.',
+      inputSchema: s({ id: { type: 'string' }, agent: { type: 'string' }, action: { type: 'string', enum: ['claim', 'renew', 'release'] }, claim: { type: 'string' }, minutes: { type: 'number' }, note: { type: 'string' }, request: { type: 'string' } }, ['id', 'agent', 'action']),
+      run: ({ id, agent, action, claim, minutes, note, request }) => {
+        const t = action === 'claim' ? startTask(config.review.dir, id, agent, meta(), { minutes, request, snapshot: snapshot() }) : updateClaim(config.review.dir, id, action, { agent, claim, minutes, note }, meta());
+        return compact({ id: t.id, state: t.state, claim: t.claim ?? null });
+      },
+    },
     clearview_overview: {
       description: 'Project overview: apps, number of screens, health scores, open tasks per agent. Call this first.',
       inputSchema: s({}),
@@ -51,7 +82,7 @@ export function mcpTools(config) {
       run: ({ id }) => {
         const sc = loadManifest(config).screens.find((x) => x.id === id);
         if (!sc) return text(`No screen ${id}`);
-        return text(Object.fromEntries(Object.entries(sc.shots).map(([d, sh]) => [d, { status: sh.status, issues: sh.issues, perf: sh.perf, a11y: sh.a11y, file: sh.file }])));
+        return text(Object.fromEntries(Object.entries(sc.shots).map(([d, sh]) => [d, { status: sh.status, mode: sh.mode ?? 'live', issues: sh.issues, perf: sh.perf, a11y: sh.a11y, accessChecks: sh.accessChecks, assets: sh.assets, file: sh.file }])));
       },
     },
     clearview_list_tasks: {
@@ -60,12 +91,11 @@ export function mcpTools(config) {
       run: ({ agent, state } = {}) => text(listTasks(config.review.dir, { agent, state, roles: rolesFor(config) }).map((t) => ({ id: t.id, owner: t.owner, kind: t.kind, state: t.state, blockedBy: t.blockedBy ?? null, screen: t.screen ?? t.flow, text: t.text.slice(0, 200) }))),
     },
     clearview_next_task: {
-      description: 'Get the next task for an agent with a complete brief, and mark it as started. Returns null when nothing is waiting.',
-      inputSchema: s({ agent: { type: 'string', description: 'Registered agent ID, for example codex, claude or antigravity' } }, ['agent']),
-      run: ({ agent }) => {
-        const t = nextTask(config.review.dir, agent, meta());
+      description: 'Claim the next task for an agent and return its brief. This changes the task; use clearview_list_tasks or clearview_task_brief to look first.',
+      inputSchema: s({ agent: { type: 'string', description: 'Registered agent ID, for example codex, claude or antigravity' }, request: { type: 'string', description: 'Your own ID for this call. Repeating it returns the same task.' } }, ['agent']),
+      run: ({ agent, request }) => {
+        const t = claimNext(config.review.dir, agent, meta(), { request, snapshot: snapshot() });
         if (!t) return text(`Nothing waiting for ${agent}.`);
-        startTask(config.review.dir, t.id, agent, meta());
         return text(taskBrief(t, { config, manifest: loadManifest(config), index: index() }));
       },
     },
@@ -79,8 +109,8 @@ export function mcpTools(config) {
     },
     clearview_complete_task: {
       description: 'Mark a task finished. List any files you created in outputs (asset tasks hand off to the developer agent automatically).',
-      inputSchema: s({ id: { type: 'string' }, agent: { type: 'string' }, note: { type: 'string', description: 'What you changed or made' }, outputs: { type: 'array', items: { type: 'string' } } }, ['id', 'agent']),
-      run: ({ id, agent, note, outputs }) => { const t = completeTask(config.review.dir, id, { agent, note, outputs: outputs ?? [] }, meta()); return text({ id: t.id, state: t.state }); },
+      inputSchema: s({ id: { type: 'string' }, agent: { type: 'string' }, note: { type: 'string', description: 'What you changed or made' }, outputs: { type: 'array', items: { type: 'string' } }, claim: { type: 'string', description: 'Claim ID from the brief' }, request: { type: 'string' }, handoff: { type: 'object', properties: { changed: { type: 'array', items: { type: 'string' } }, checks: { type: 'array', items: { type: 'object', properties: { command: { type: 'string' }, outcome: { type: 'string', enum: ['passed', 'failed', 'skipped', 'not-run'] }, detail: { type: 'string' } } } }, decisions: { type: 'string' }, risks: { type: 'string' }, next: { type: 'string' } } } }, ['id', 'agent']),
+      run: ({ id, agent, note, outputs, claim, request, handoff }) => { const t = completeTask(config.review.dir, id, { agent, note, outputs: outputs ?? [], claim, request, handoff, snapshot: snapshot() }, meta()); return text({ id: t.id, state: t.state }); },
     },
     clearview_reply: {
       description: 'Ask the person a question or leave an update on a task.',
@@ -88,9 +118,9 @@ export function mcpTools(config) {
       run: ({ id, text: body, agent }) => { updateComment(config.review.dir, id, { reply: body, author: agent ?? 'agent' }, meta()); return text('Reply saved.'); },
     },
     clearview_add_note: {
-      description: 'Add a new note/task on a screen (for example a problem you found while working).',
-      inputSchema: s({ screen: { type: 'string' }, device: { type: 'string' }, text: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, agent: { type: 'string' } }, ['screen', 'text']),
-      run: ({ screen, device, text: body, x, y, agent }) => { const c = addComment(config.review.dir, { screen, device, text: body, x, y, author: agent ?? 'agent' }, meta()); return text({ id: c.id, owner: c.owner, kind: c.kind }); },
+      description: 'Add a task on a screen, or on a file or package with `target`.',
+      inputSchema: s({ target: { type: 'string' }, scope: { type: 'array', items: { type: 'string' }, description: 'Files this task may change' }, blockedBy: { type: 'string' }, screen: { type: 'string' }, device: { type: 'string' }, text: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, agent: { type: 'string' } }, ['text']),
+      run: ({ screen, target, scope, blockedBy, device, text: body, x, y, agent }) => { const c = addComment(config.review.dir, { screen, target, scope, blockedBy, device, text: body, x, y, author: agent ?? 'agent' }, meta()); return text({ id: c.id, owner: c.owner, kind: c.kind }); },
     },
     clearview_health: {
       description: 'Audit scores, timestamp and finding counts. Request full detail when investigating individual findings.',
@@ -133,6 +163,10 @@ export function mcpTools(config) {
 export async function runMcp(config, { input = process.stdin, output = process.stdout } = {}) {
   const tools = mcpTools(config);
   const send = (msg) => output.write(JSON.stringify(msg) + '\n');
+  const resource = { uri: 'clearview://review/tasks', name: 'Review task updates', mimeType: 'application/json' };
+  const file = path.join(config.review.dir, 'comments.json');
+  const changed = () => send({ jsonrpc: '2.0', method: 'notifications/resources/updated', params: { uri: resource.uri } });
+  let subscribed = false;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line.trim()) continue;
@@ -142,7 +176,25 @@ export async function runMcp(config, { input = process.stdin, output = process.s
     const reply = (result) => id !== undefined && send({ jsonrpc: '2.0', id, result });
     const fail = (code, message) => id !== undefined && send({ jsonrpc: '2.0', id, error: { code, message } });
     try {
-      if (method === 'initialize') reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: 'clearview', version: packageInfo.version }, instructions: 'Clear View: screens, findings and review tasks for this project. Start with clearview_overview; agents get work with clearview_next_task and finish with clearview_complete_task.' });
+      if (method === 'initialize') reply({ protocolVersion: params?.protocolVersion ?? PROTOCOL, capabilities: { tools: {}, resources: { subscribe: true } }, serverInfo: { name: 'clearview', version: packageInfo.version }, instructions: 'For questions about the code call clearview_project first; it is cheaper than reading files and says what is unknown. For review work start with clearview_overview. In a review session subscribe to clearview://review/tasks for changes. Read updated briefs before editing. Claim assigned work with clearview_next_task and return it for review with clearview_complete_task.' });
+      else if (method === 'resources/list') reply({ resources: [resource] });
+      else if (method === 'resources/templates/list') reply({ resourceTemplates: [] });
+      else if (['resources/read', 'resources/subscribe', 'resources/unsubscribe'].includes(method)) {
+        if (params?.uri !== resource.uri) fail(-32602, 'Unknown review resource');
+        else if (method === 'resources/read') {
+          const tasks = listTasks(config.review.dir, { roles: rolesFor(config) }).map(({ id, owner, state, updatedAt }) => ({ id, owner, state, updatedAt }));
+          reply({ contents: [{ uri: resource.uri, mimeType: resource.mimeType, text: JSON.stringify(tasks) }] });
+        } else {
+          if (method === 'resources/subscribe' && !subscribed) {
+            fs.watchFile(file, { interval: 500, persistent: false }, changed);
+            subscribed = true;
+          } else if (method === 'resources/unsubscribe' && subscribed) {
+            fs.unwatchFile(file, changed);
+            subscribed = false;
+          }
+          reply({});
+        }
+      }
       else if (method === 'notifications/initialized' || method?.startsWith('notifications/')) { /* no response */ }
       else if (method === 'ping') reply({});
       else if (method === 'tools/list') reply({ tools: Object.entries(tools).map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema })) });
@@ -151,9 +203,10 @@ export async function runMcp(config, { input = process.stdin, output = process.s
         if (!tool) fail(-32602, `Unknown tool ${params?.name}`);
         else {
           try { reply(await tool.run(params.arguments ?? {})); }
-          catch (error) { reply({ content: [{ type: 'text', text: `Error: ${error.message}` }], isError: true }); }
+          catch (error) { reply({ content: [{ type: 'text', text: `Error: ${error.message}${error.code && /^[A-Z_]+$/.test(error.code) ? ` [${error.code}]` : ''}` }], isError: true }); }
         }
       } else fail(-32601, `Method not found: ${method}`);
     } catch (error) { fail(-32603, error.message); }
   }
+  if (subscribed) fs.unwatchFile(file, changed);
 }

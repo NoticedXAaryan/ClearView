@@ -27,13 +27,13 @@ export function inspectProcesses(input) {
   let rows;
   if (process.platform === 'win32') {
     const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-      'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name -ErrorAction Stop | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], opts);
-    rows = [].concat(JSON.parse(output)).map((p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, name: p.Name }));
+      'Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,WorkingSetSize -ErrorAction Stop | Select-Object ProcessId,ParentProcessId,Name,WorkingSetSize | ConvertTo-Json -Compress'], opts);
+    rows = [].concat(JSON.parse(output)).map((p) => ({ pid: p.ProcessId, parent: p.ParentProcessId, name: p.Name, residentBytes: p.WorkingSetSize == null ? null : Number(p.WorkingSetSize) }));
   } else {
-    const output = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], opts);
+    const output = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,rss=,comm='], opts);
     rows = output.split('\n').flatMap((line) => {
-      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/);
-      return match ? [{ pid: Number(match[1]), parent: Number(match[2]), name: path.basename(match[3]) }] : [];
+      const match = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+|-)\s+(.+)$/);
+      return match ? [{ pid: Number(match[1]), parent: Number(match[2]), name: path.basename(match[4]), residentBytes: match[3] === '-' ? null : Number(match[3]) * 1024 }] : [];
     });
   }
   // Sampling creates a helper process. Omit the inspector and its descendants.

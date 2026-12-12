@@ -17,9 +17,14 @@ import { CONNECTORS, connectionSnippet, LAZYWEB_MCP, REFERENCE_SOURCES, RESEARCH
 import { DEVICE_PRESETS } from '../capture/presets.mjs';
 import { uiMap, uiMapMermaid, writeAgentIndex } from '../analyze/uimap.mjs';
 import { EXPLAIN, SCORE_HELP } from '../explain.mjs';
-import { escapeHtml, inlineJson, readJson, toPosix, writeText } from '../util/common.mjs';
+import { galleryProjection, openProject } from '../project/index.mjs';
+import { investigations, readHistory } from '../project/history.mjs';
+import { scenarioVersion } from '../capture/simulation.mjs';
+import { readExpected } from '../review/expected.mjs';
+import { escapeHtml, inlineJson, readJson, slug, toPosix, writeText } from '../util/common.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const CLIENT = ['app.js', 'workspace.js', 'app.css', 'journeys.css', 'workspace.css'];
 const require = createRequire(import.meta.url);
 
 export function mermaidAsset() {
@@ -35,6 +40,23 @@ export function mermaidAsset() {
   }
 }
 
+/** Every screen, state and device with what is known about it. Missing cells stay visible as missing. */
+export function stateMatrix(config, manifest) {
+  return config.apps.filter((app) => app.scenarios).map((app) => {
+    const screens = manifest.screens.filter((s) => s.appId === app.id);
+    const cell = (screen, scenario, device) => {
+      const shot = scenario ? screen.states?.[scenario]?.[device] : screen.shots?.[device];
+      const recipe = `clearview capture --screen ${screen.id} --device ${device}${scenario ? ` --scenario ${scenario}` : ''}`;
+      if (!shot) return { status: 'never', recipe };
+      if (!shot.file) return { status: 'failed', recipe, at: shot.capturedAt };
+      if (scenario && shot.scenarioVersion !== scenarioVersion(app, scenario)) return { status: 'outdated', recipe, at: shot.capturedAt, file: shot.file };
+      const issues = shot.issues.filter((i) => i.severity !== 'info' && !['request', 'console', 'slow'].includes(i.kind));
+      return { status: shot.expected?.outcome === 'failed' ? 'unexpected' : issues.length ? 'issues' : shot.expected ? 'verified' : 'captured', recipe, at: shot.capturedAt, file: shot.file, issues: issues.map((i) => i.kind), unmatched: shot.unmatched ?? [] };
+    };
+    return { appId: app.id, app: app.name, scenarios: [{ id: null, label: 'Normal' }, ...Object.entries(app.scenarios).map(([id, s]) => ({ id, label: s.label ?? id }))], devices: app.devices, screens: screens.map((s) => ({ id: s.id, name: s.name, cells: Object.fromEntries([null, ...Object.keys(app.scenarios)].flatMap((sc) => app.devices.map((d) => [`${sc ?? ''}|${d}`, cell(s, sc, d)]))) })) };
+  });
+}
+
 export function buildGallery(config) {
   const manifest = loadManifest(config);
   const coverage = writeCoverage(config, manifest);
@@ -47,8 +69,7 @@ export function buildGallery(config) {
   writeAgentIndex(config, { manifest, review, map, health });
   const assets = path.join(config.outDir, 'assets');
   fs.mkdirSync(assets, { recursive: true });
-  fs.copyFileSync(path.join(here, 'client', 'app.js'), path.join(assets, 'app.js'));
-  fs.copyFileSync(path.join(here, 'client', 'app.css'), path.join(assets, 'app.css'));
+  for (const name of CLIENT) fs.copyFileSync(path.join(here, 'client', name), path.join(assets, name));
   for (const icon of ['icon.svg', 'icon-192.png', 'icon-512.png']) {
     fs.copyFileSync(path.join(here, 'client', icon), path.join(assets, icon));
   }
@@ -69,6 +90,13 @@ export function buildGallery(config) {
     deviceInfo,
     appOrder: config.apps.map((a) => a.id),
     manifest,
+    code: galleryProjection(openProject(config)),
+    inventoryOnly: !!config.inventoryOnly,
+    investigations: investigations(manifest, readHistory(config.outDir)),
+    expected: readExpected(config),
+    states: stateMatrix(config, manifest),
+    runs: readHistory(config.outDir).runs.slice(0, 60),
+    configuredJourneys: (config.flows ?? []).map((flow) => ({ id: slug(flow.name), name: flow.name, app: flow.app ?? null, scenarios: Object.entries(config.apps.find((a) => a.id === flow.app || a.name === flow.app)?.scenarios ?? {}).map(([id, s]) => ({ id, label: s.label ?? id })) })),
     mobileReports: mobileReports(config),
     searchPerformance: readSearchPerformance(config),
     crawlerPolicy: readCrawlerPolicy(config),
@@ -111,12 +139,15 @@ export function buildGallery(config) {
 <title>${escapeHtml(config.name)} · Clear View</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#18213a">
 <link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/journeys.css">
+<link rel="stylesheet" href="assets/workspace.css">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <script>try{const t=JSON.parse(localStorage.getItem("clearview:theme"));if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch{}</script>
 </head><body>
 <div id="app" class="app"><p class="loading">Loading…</p></div>
 <noscript>This gallery needs JavaScript.</noscript>
 <script src="data.js"></script>
+<script src="assets/workspace.js"></script>
 <script src="assets/app.js"></script>
 </body></html>
 `);

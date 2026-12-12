@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { slug } from './util/common.mjs';
+import { checkFixtures, checkScenarios } from './capture/simulation.mjs';
 
 export const CONFIG_NAMES = ['clearview.config.mjs', 'clearview.config.js', 'clearview.config.json'];
 
@@ -38,6 +39,11 @@ export async function loadConfig(file) {
   return normalizeConfig(config, path.dirname(resolved), resolved);
 }
 
+/** Settings for a folder that has no config yet: the inventory works, captures stay off. */
+export function inventoryConfig(root) {
+  return { ...normalizeConfig({ name: path.basename(root), apps: [] }, root), file: null, inventoryOnly: true };
+}
+
 /** Resolve `{ env: 'NAME' }` / `{ file, key }` / plain strings into secret values at run time. */
 export function resolveSecret(value, baseDir = process.cwd()) {
   if (value == null) return undefined;
@@ -61,19 +67,25 @@ export function normalizeConfig(config, baseDir = process.cwd(), file = null) {
   const apps = (config.apps ?? []).map((app, i) => {
     if (!app.name) throw new Error(`apps[${i}] needs a name.`);
     if (!app.baseUrl) throw new Error(`apps[${i}] (${app.name}) needs a baseUrl.`);
+    if (app.fixtures != null) checkFixtures(app.fixtures);
+    if (app.scenarios != null) checkScenarios(app.scenarios, app);
+    if (app.nativeDevice && !Object.hasOwn(devices, app.nativeDevice)) throw new Error(`Unknown native device for ${app.name}: ${app.nativeDevice}`);
     return {
       id: app.id ?? slug(app.name),
-      devices: app.devices ?? Object.keys(devices),
       screens: [],
       params: {},
       exclude: [],
       ...app,
+      devices: app.nativeDevice ? [app.nativeDevice] : app.devices ?? Object.keys(devices),
       baseUrl: app.baseUrl.replace(/\/$/, ''),
       discover: app.discover ? { ...app.discover, dir: app.discover.dir ? path.resolve(root, app.discover.dir) : undefined } : null,
     };
   });
   const ids = new Set();
   for (const app of apps) { if (ids.has(app.id)) throw new Error(`Duplicate app id "${app.id}".`); ids.add(app.id); }
+  if (apps.some((app) => app.fixtures) && config.flows?.some((flow) => !flow.app)) throw new Error('Choose an app for each journey when using fixtures.');
+  const flowIds = (config.flows ?? []).map((flow) => slug(flow.name));
+  if (new Set(flowIds).size !== flowIds.length) throw new Error('Journey names must produce unique IDs. Rename a duplicate journey.');
   return {
     ...config,
     file,

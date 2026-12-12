@@ -10,6 +10,33 @@ const SECURITY_HEADERS = ['content-security-policy', 'strict-transport-security'
 
 export async function measurePage(page, response, config) {
   const out = { perf: null, a11y: null, headers: null, meta: null, links: [] };
+  // Only retain image dimensions, type and document order. Asset URLs can carry credentials.
+  out.assets = await page.evaluate(() => {
+    const suggestions = [];
+    const images = [...document.images];
+    let oversized = 0;
+    for (const [index, image] of images.entries()) {
+      const rect = image.getBoundingClientRect();
+      if (!rect.width || !rect.height || !image.currentSrc) continue;
+      const url = new URL(image.currentSrc, location.href);
+      if (/\.svg$/i.test(url.pathname) || /^data:image\/svg/i.test(image.currentSrc)) continue;
+      const display = Math.ceil(rect.width * devicePixelRatio);
+      if (image.naturalWidth >= 800 && image.naturalWidth > display * 2) {
+        oversized++;
+        if (suggestions.length < 5) suggestions.push(`Image ${index + 1} has an intrinsic width of ${image.naturalWidth}px for a ${display}px display target. Check its responsive source sizes.`);
+      }
+    }
+    const svg = [...document.querySelectorAll('svg')];
+    const complex = svg.filter(el => el.getElementsByTagName('*').length > 500).length;
+    if (complex) suggestions.push(`${complex} inline SVG graphics contain over 500 elements each. Inspect them for redundant paths.`);
+    const resources = performance.getEntriesByType('resource');
+    const large = resources.filter(r => r.encodedBodySize > 250 * 1024 && (r.initiatorType === 'img' || /\.(svg|woff2?|png|jpe?g|webp|avif)$/i.test(new URL(r.name, location.href).pathname)));
+    for (const r of large.sort((a,b) => b.encodedBodySize - a.encodedBodySize).slice(0, 3)) {
+      const ext = new URL(r.name, location.href).pathname.match(/\.(svg|woff2?|png|jpe?g|webp|avif)$/i)?.[1] ?? 'image';
+      suggestions.push(`A ${ext.toUpperCase()} resource has a compressed body of ${Math.round(r.encodedBodySize / 1024)} KB. Review its encoding and usage.`);
+    }
+    return { images: images.length, inlineSvg: svg.length, oversized, suggestions };
+  }).catch(() => null);
   out.perf = await page.evaluate(async () => {
     const nav = performance.getEntriesByType('navigation')[0];
     const lcp = await new Promise((resolve) => {
@@ -69,6 +96,14 @@ export async function measurePage(page, response, config) {
     return [...seen];
   }).catch(() => []);
 
+  // Names of what a person can use or read as a heading, so a fix that hides something is noticed later.
+  out.visible = await page.evaluate(() => {
+    const shown = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) !== 0; };
+    const name = (el) => (el.getAttribute('aria-label') || el.innerText || el.value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    const names = (selector, limit) => [...new Set([...document.querySelectorAll(selector)].filter(shown).map(name).filter(Boolean))].slice(0, limit);
+    return { actions: names('button, a[href], [role=button], [role=tab], [role=menuitem], input[type=submit], summary', 80), columns: names('th, [role=columnheader]', 60), headings: names('h1, h2, h3', 40) };
+  }).catch(() => null);
+
   if (response) {
     const h = await response.allHeaders().catch(() => ({}));
     if (out.meta?.search) {
@@ -82,10 +117,15 @@ export async function measurePage(page, response, config) {
   if (config.checks.a11y !== false && axePath) {
     try {
       await page.addScriptTag({ path: axePath });
-      out.a11y = await page.evaluate(async () => {
+      const access = await page.evaluate(async () => {
         const r = await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] }, resultTypes: ['violations'] });
-        return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, target: v.nodes[0]?.target?.join(' ') ?? null }));
+        return {
+          counts: { passed: r.passes.length, failed: r.violations.length, manual: r.incomplete.length },
+          violations: r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, target: v.nodes[0]?.target?.join(' ') ?? null })),
+        };
       });
+      out.a11y = access.violations;
+      out.accessChecks = access.counts;
     } catch { out.a11y = null; }
   }
   return out;
@@ -100,7 +140,7 @@ function cookieFlags(raw) {
 }
 
 /** Turn measurements into findings. Thresholds follow Google's Core Web Vitals "needs improvement" lines. */
-export function measurementIssues(m, config) {
+export function measurementIssues(m, config, app = {}) {
   const issues = [];
   const slowMs = config.checks.slowMs ?? 3000;
   if (m.perf) {
@@ -114,7 +154,7 @@ export function measurementIssues(m, config) {
   }
   if (m.meta) {
     if (!m.meta.title) issues.push({ kind: 'content', severity: 'info', message: 'page has no title' });
-    if (!m.meta.viewport) issues.push({ kind: 'content', severity: 'warn', message: 'no mobile viewport tag, so phones show a zoomed-out page' });
+    if (!app.nativeDevice && !m.meta.viewport) issues.push({ kind: 'content', severity: 'warn', message: 'no mobile viewport tag, so phones show a zoomed-out page' });
     if (!m.meta.lang) issues.push({ kind: 'content', severity: 'info', message: 'page language is not set' });
   }
   return issues;

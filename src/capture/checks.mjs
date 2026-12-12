@@ -2,27 +2,37 @@
 
 /** Attach listeners that collect console errors, page errors and failing requests while a screen loads. */
 export function watchPage(page, config, origin) {
-  const events = { console: [], pageErrors: [], requests: [] };
+  const events = { console: [], pageErrors: [], requests: [], timing: new Map() };
+  const started = performance.now();
+  function record(group, message) {
+    const key = group + '/' + message;
+    const at = Math.round(performance.now() - started);
+    const seen = events.timing.get(key);
+    if (seen) { seen.count++; seen.lastMs = at; return; }
+    if (events[group].length >= 40) return;
+    events[group].push(message);
+    events.timing.set(key, { firstMs: at, lastMs: at, count: 1 });
+  }
   const ignoredConsole = (text) => config.checks.ignoreConsole.some((p) => (p instanceof RegExp ? p.test(text) : text.includes(p)));
   const ignoredRequest = (url) => config.checks.ignoreRequests.some((p) => (p instanceof RegExp ? p.test(url) : url.includes(p)));
   const ownPath = (url) => {
     const target = new URL(url);
     return target.origin === origin ? target.pathname : null;
   };
-  const onConsole = (msg) => { if (msg.type() === 'error' && !ignoredConsole(msg.text())) events.console.push(msg.text().slice(0, 300)); };
-  const onPageError = (err) => { const t = String(err?.message ?? err).slice(0, 300); if (!ignoredConsole(t)) events.pageErrors.push(t); };
+  const onConsole = (msg) => { if (msg.type() === 'error' && !ignoredConsole(msg.text())) record('console', msg.text().slice(0, 300)); };
+  const onPageError = (err) => { const t = String(err?.message ?? err).slice(0, 300); if (!ignoredConsole(t)) record('pageErrors', t); };
   const onResponse = (res) => {
     const url = res.url();
     const route = ownPath(url);
     if (res.status() >= 400 && route && !ignoredRequest(url) && res.request().resourceType() !== 'document') {
-      events.requests.push(`${res.status()} ${res.request().method()} ${route}`);
+      record('requests', `${res.status()} ${res.request().method()} ${route}`);
     }
   };
   const onFailed = (req) => {
     const url = req.url();
     const failure = req.failure()?.errorText ?? '';
     const route = ownPath(url);
-    if (route && !ignoredRequest(url) && !/ERR_ABORTED/.test(failure)) events.requests.push(`failed ${req.method()} ${route} ${failure}`);
+    if (route && !ignoredRequest(url) && !/ERR_ABORTED/.test(failure)) record('requests', `failed ${req.method()} ${route} ${failure}`);
   };
   page.on('console', onConsole);
   page.on('pageerror', onPageError);
@@ -92,8 +102,16 @@ export function issuesFor({ status, requestedUrl, finalUrl, inspection, events, 
   if (inspection?.overflowPx > 1) issues.push({ kind: 'overflow', severity: 'warn', message: `scrolls sideways by ${inspection.overflowPx}px`, detail: inspection.offenders });
   for (const e of events?.pageErrors ?? []) issues.push({ kind: 'script', severity: 'warn', message: e });
   const own = (e) => expected && (e.includes(`status of ${expectStatus}`) || (e.includes(String(expectStatus)) && requestedUrl && e.includes(stripHash(requestedUrl))));
-  for (const e of dedupe(events?.console ?? []).filter((e) => !own(e))) issues.push({ kind: 'console', severity: 'warn', message: e });
+  const requestStatuses = new Set((events?.requests ?? []).map((entry) => entry.match(/^([45]\d\d) /)?.[1]).filter(Boolean));
+  const duplicateNetworkError = (message) => /^Failed to load resource: the server responded with a status of ([45]\d\d)\b/.test(message)
+    && requestStatuses.has(message.match(/status of (\d+)/)[1]);
+  for (const e of dedupe(events?.console ?? []).filter((e) => !own(e) && !duplicateNetworkError(e))) issues.push({ kind: 'console', severity: 'warn', message: e });
   for (const e of dedupe(events?.requests ?? []).filter((e) => !own(e))) issues.push({ kind: 'request', severity: 'warn', message: e });
+  for (const issue of issues) {
+    const group = { request: 'requests', script: 'pageErrors', console: 'console' }[issue.kind];
+    const timing = events?.timing?.get(group + '/' + issue.message);
+    if (timing) Object.assign(issue, timing);
+  }
   return issues;
 }
 

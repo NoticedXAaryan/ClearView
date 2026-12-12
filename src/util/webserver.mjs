@@ -7,6 +7,7 @@ async function up(url) {
 }
 
 export async function startWebServers(config) {
+  if (config.apps?.length && config.apps.every((app) => app.fixtures)) return async () => {};
   const list = [config.webServer ?? []].flat();
   const started = [];
   const stop = async () => {

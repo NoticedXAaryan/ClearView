@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { walk, matchesAny } from '../util/common.mjs';
+import { parseFile } from '../project/parse.mjs';
 
 const PAGE_EXT = /\.(tsx|ts|jsx|js|mdx|md)$/;
 
@@ -113,6 +114,17 @@ export function discoverReactRouter(dir, { include = ['**/*.{tsx,jsx,ts,js}'] } 
   return dedupe(routes);
 }
 
+/** Vue Router tables, read from syntax: nested children, lazy components and Vite-style single-file components. */
+export function discoverVueRouter(dir) {
+  const routes = [];
+  for (const rel of walk(dir, (r) => /\.([cm]?[jt]sx?|vue)$/.test(r) && !/\.(test|spec|d)\.[jt]sx?$/.test(r))) {
+    const text = fs.readFileSync(path.join(dir, rel), 'utf8');
+    if (!/vue-router/.test(text)) continue;
+    for (const r of parseFile(rel, rel.endsWith('.vue') ? 'vue' : 'typescript', text).routes ?? []) routes.push({ pattern: r.p, source: rel, router: 'vue-router', params: routeParams(r.p) });
+  }
+  return dedupe(routes);
+}
+
 function dedupe(routes) {
   const seen = new Map();
   for (const r of routes) if (!seen.has(r.pattern)) seen.set(r.pattern, r);
@@ -126,6 +138,7 @@ export function discoverApp(app) {
   let routes = [];
   if (kind === 'next' || kind === 'auto') routes = discoverNext(app.discover.dir);
   if ((kind === 'react-router' || (kind === 'auto' && routes.length === 0))) routes = discoverReactRouter(app.discover.dir, app.discover);
+  if (kind === 'vue-router' || (kind === 'auto' && routes.length === 0)) routes = discoverVueRouter(app.discover.dir);
   const exclude = [...(app.discover.exclude ?? []), ...(app.exclude ?? [])];
   return routes.map((r) => ({ ...r, excluded: exclude.some((e) => (e instanceof RegExp ? e.test(r.pattern) : e === r.pattern)) }));
 }

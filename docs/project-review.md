@@ -4,18 +4,21 @@ Start with the outcome you want a person to experience. A capture shows what hap
 
 ## From a finding to a fix
 
-1. Open an affected screen from Overview. Select the finding and choose **Request a fix**.
+1. Open an affected screen from Home. Select the finding and choose **Request a fix**.
 2. Describe the expected behaviour. Add an acceptance check if the request needs one, then confirm the task owner. Clear View records the observation separately and saves the review-time screenshot for a served screen note.
-3. Open **Agent board → View brief** to read or copy the same brief available to the CLI and MCP client. It includes the request, available evidence, recent replies, acceptance check and scoped verification step. You can add project-specific instructions through `agents.briefGuidance`.
-4. Ask the connected agent to pick up the task. Recapture the same screen and device after its change. Use **Compare captures** on the task and approve or reopen it. Review-time images are deduplicated in the local output directory. Clearing that directory removes the images. Notes created in a static, offline gallery can be exported for import into the project.
+3. Open **Changes → View brief** to read or copy the same brief available to the CLI and MCP client. It includes the request, available evidence, recent replies, acceptance check and scoped verification step. You can add project-specific instructions through `agents.briefGuidance`.
+4. When the agent returns a served screen task, choose **Check the fix** in Changes. This recaptures the task’s screen and device. If you imported a worktree preview, **Check staged preview** selects that saved image and records its branch.
+5. Open **Compare captures** to see the original and checked image. Comparable captures show the change in page overflow. Read the acceptance check and inspect the result yourself, then choose **Accept fix** or give a reason and **Request changes**. For example, a table can fit the screen because its last column disappeared.
 
-For a question about system design, security controls or processes, use **Overview → Project review** and name the boundary or behaviour to inspect. For changes to the tool’s own checks, use **Integrations → Request a settings change**. These create tasks. The connected client runs them under its own project permissions.
+**Check history** preserves each candidate and its decision even after another run. Image files are deduplicated in the local output directory. Clearing it removes the images while the task retains its history. Older screenshots may lack viewport or measurement details. In that case describe how you checked the candidate manually. Notes created in a static, offline gallery can be exported for import into the project.
+
+For a question about system design, security controls or processes, use **Changes → Project review**, or open a file in **Explore** and choose **Create task**. Name the boundary or behaviour to inspect. For changes to the tool’s own checks, use **Settings → Request a settings change**. These create tasks. The connected client runs them under its own project permissions.
 
 ## Set up the agent and tools
 
 Run `clearview setup --connect codex`, `--connect claude` or `--connect cursor` from the target project. This creates a project-scoped client file with the local stdio command. If the file already exists, setup prints the entry for you to merge. Open the project in the client and enable or trust the server there. You can test the connection by asking that client to run `clearview_overview`. Clear View itself makes no model calls. The generated configuration references the installed CLI on the current machine.
 
-**Integrations → Tools used by this project** lists the built-in and optional utilities and the configured plugins. Use `checks.a11y`, `checks.slowMs`, `checks.heavyKb` and `checks.overflow` for browser checks. Add project-specific screen checks or commands through the plugin interface. [Plugin examples](plugins.md)
+**Settings → Tools used by this project** lists the built-in and optional utilities and the configured plugins. Use `checks.a11y`, `checks.slowMs`, `checks.heavyKb` and `checks.overflow` for browser checks. Add project-specific screen checks or commands through the plugin interface. [Plugin examples](plugins.md)
 
 ## Prototype and adopt selected changes
 
@@ -29,7 +32,7 @@ clearview prototype apply <task-id> <commit-hash>
 clearview prototype apply <task-id> all
 ```
 
-Use the printed directory for the agent’s changes. Make independently reviewable changes in separate commits. Within the preview, run the project’s tests and capture the relevant screens against its URL. For screen tasks, compare imports the matching device screenshot from the preview gallery into the original task. Refresh the board and open **Compare captures** to see it beside the review-time image. Inspect lists commits and their changed files. Apply a selected commit using its hash, or merge the entire preview with `all`. Run apply from the original branch with tracked changes committed or set aside. Git reports conflicts in the original checkout for normal resolution. A task’s **Looks good** button records a review decision separately from Git promotion. Remove the preview using `git worktree remove <directory>` when you have finished with its files.
+Use the printed directory for the agent’s changes. Make independently reviewable changes in separate commits. Within the preview, run the project’s tests and capture the relevant screens against its URL. For screen tasks, compare imports the matching device screenshot from the preview gallery into the original task. On a returned task choose **Check staged preview** to compare and record that version. Inspect lists commits and their changed files. Apply a selected commit using its hash, or merge the entire preview with `all`. Run apply from the original branch with tracked changes committed or set aside. Git reports conflicts in the original checkout for normal resolution. **Accept fix** records the review decision separately from Git promotion. Remove the preview using `git worktree remove <directory>` when you have finished with its files.
 
 ## Search and AI visibility
 
@@ -59,7 +62,7 @@ Attach visual evidence with `clearview ios <task-id> --png settings.png` or the 
 
 ## Inspect background processes
 
-Run `clearview processes <pid>` for an indented snapshot of an app and its descendants. Add `--json` for the timestamp, names and parent/child IDs. Compare snapshots around a single start or stop. Multiple processes can be expected browser workers or development helpers. Attribute each extra process to its parent and verify its lifetime before requesting a fix.
+Run `clearview processes <pid>` for an indented snapshot of an app and its descendants with resident memory per process. Add `--json` for the timestamp, names, parent/child IDs and resident bytes. Compare snapshots around a single start or stop. Processes can share resident pages, so adding their readings can count some memory twice. Multiple processes can be expected browser workers or development helpers. Attribute each extra process to its parent and verify its lifetime before requesting a fix.
 
 ## Desktop use
 

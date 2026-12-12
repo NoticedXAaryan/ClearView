@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveSecret } from '../config.mjs';
 import { sleep } from '../util/common.mjs';
+import { attachFixtures } from './simulation.mjs';
 
 export async function launch(config) {
   const { chromium } = await import('playwright');
@@ -87,19 +88,22 @@ export async function signIn(context, profile, config) {
   }
 }
 
-export async function newContext(browser, config, deviceName, authRef, extra = {}) {
+export async function newContext(browser, config, deviceName, authRef, extra = {}, app = null) {
+  if (app?.fixtures && authRef) throw new Error('Fixture apps use synthetic signed-in pages. Remove the live auth profile.');
   const profile = authProfile(config, authRef);
   const opts = contextOptions(config, deviceName, extra);
+  if (app?.fixtures) opts.serviceWorkers = 'block';
   if (profile?.type === 'storageState') {
     const file = path.resolve(config.baseDir, profile.path);
     if (fs.existsSync(file)) opts.storageState = file;
   }
   const context = await browser.newContext(opts);
+  const unmatched = app?.fixtures ? await attachFixtures(context, app) : null;
   let auth = { ok: true };
   if (profile && profile.type !== 'storageState') {
     auth = await signIn(context, profile, config).catch((e) => ({ ok: false, reason: e.message }));
     // Dev servers sometimes compile the sign-in route on first hit; one retry avoids a false "sign-in failed".
     if (!auth.ok && !/credentials missing|Set /.test(auth.reason ?? '')) auth = await signIn(context, profile, config).catch((e) => ({ ok: false, reason: e.message }));
   }
-  return { context, auth, profile };
+  return { context, auth, profile, unmatched };
 }

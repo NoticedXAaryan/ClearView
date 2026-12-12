@@ -10,7 +10,7 @@
 // States: todo → doing → review → done (reopen goes back to todo). Everything lives in clearview-review/comments.json,
 // with TASKS.md written next to it, so any tool (or person) can read it without Clear View.
 import path from 'node:path';
-import { loadReview, saveReview } from '../review/store.mjs';
+import { loadReview, changeReview } from '../review/store.mjs';
 import { readJson, shortId, writeJson } from '../util/common.mjs';
 
 export const DEFAULT_ROLES = {
@@ -110,46 +110,139 @@ export function listTasks(dir, { agent, state, roles } = {}) {
     .sort((a, b) => ORDER[a.state] - ORDER[b.state] || (a.blockedBy ? 1 : 0) - (b.blockedBy ? 1 : 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
+const CLAIM_MINUTES = 120;
+const now = () => new Date().toISOString();
+const conflict = (message, code, extra = {}) => Object.assign(new Error(message), { code, status: 409, ...extra });
+export const claimActive = (c, at = Date.now()) => c.state === 'doing' && !!c.claim && Date.parse(c.claim.expiresAt) > at;
+const finished = (c) => c.state === 'done' || c.state === 'review';
+
 function mutate(dir, id, meta, fn) {
-  const data = loadReview(dir);
-  const c = data.comments.find((x) => x.id === id);
-  if (!c) throw new Error(`No task ${id}`);
-  ensureTask(c, meta.roles);
-  const result = fn(c, data);
-  c.updatedAt = new Date().toISOString();
-  saveReview(dir, data, meta);
-  return result ?? c;
+  return changeReview(dir, meta, (data) => {
+    const c = data.comments.find((x) => x.id === id);
+    if (!c) throw conflict(`No task ${id}`, 'NOT_FOUND', { status: 404 });
+    ensureTask(c, meta.roles);
+    const result = fn(c, data);
+    c.updatedAt = now();
+    return result ?? c;
+  });
 }
 
+/** Tasks that wait for each other, so a person can break the loop. */
+export function dependencyCycles(tasks) {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const cycles = new Map();
+  for (const t of tasks) {
+    const seen = [];
+    for (let x = t; x; x = byId.get(x.blockedBy)) {
+      if (seen.includes(x.id)) { const loop = seen.slice(seen.indexOf(x.id)).sort(); cycles.set(loop.join(), loop); break; }
+      seen.push(x.id);
+    }
+  }
+  return [...cycles.values()];
+}
+const blocker = (c, data) => { const b = c.blockedBy && data.comments.find((x) => x.id === c.blockedBy); return b && !finished(ensureTask(b)) ? b : null; };
+
+/** The next waiting task, without claiming it. */
 export function nextTask(dir, agent, meta = {}) {
   const data = loadReview(dir);
   data.comments.forEach((c) => ensureTask(c, meta.roles));
-  const done = new Set(data.comments.filter((c) => c.state === 'done' || c.state === 'review').map((c) => c.id));
-  return data.comments.find((c) => c.owner === agent && c.state === 'todo' && (!c.blockedBy || done.has(c.blockedBy))) ?? null;
+  return data.comments.find((c) => c.owner === agent && c.state === 'todo' && !blocker(c, data)) ?? null;
 }
 
-export function startTask(dir, id, agent, meta = {}) {
-  return mutate(dir, id, meta, (c) => { c.state = 'doing'; c.claimedBy = agent; c.log.push({ at: new Date().toISOString(), by: agent, text: 'started' }); });
+function claim(c, agent, { minutes, request, snapshot } = {}) {
+  const length = Math.min(24 * 60, Math.max(1, Number(minutes) || CLAIM_MINUTES));
+  c.state = 'doing';
+  c.claimedBy = agent;
+  c.claim = { id: shortId('claim'), by: agent, at: now(), expiresAt: new Date(Date.now() + length * 60000).toISOString(), minutes: length, ...(request ? { request: String(request).slice(0, 80) } : {}) };
+  if (snapshot) c.baseSnapshot = snapshot;
+  c.log.push({ at: now(), by: agent, text: 'started' });
+}
+
+/** Choose and claim the next task in one step, so two agents never receive the same one. */
+export function claimNext(dir, agent, meta = {}, options = {}) {
+  // Avoid taking the write lock when there is nothing to do.
+  if (!options.request && !nextTask(dir, agent, meta)) return null;
+  let found = null;
+  changeReview(dir, meta, (data) => {
+    data.comments.forEach((c) => ensureTask(c, meta.roles));
+    found = options.request ? data.comments.find((c) => claimActive(c) && c.claim.request === options.request && c.claim.by === agent) ?? null : null;
+    if (found) return found; // the same request replayed after a lost reply
+    found = data.comments.find((c) => c.owner === agent && c.state === 'todo' && !blocker(c, data)) ?? null;
+    if (found) { claim(found, agent, options); found.updatedAt = now(); }
+    return found;
+  });
+  return found;
+}
+
+/** Claim one task. Active work is never taken over silently; an expired claim can be. */
+export function startTask(dir, id, agent, meta = {}, options = {}) {
+  return mutate(dir, id, meta, (c, data) => {
+    if (claimActive(c)) {
+      if (c.claim.by === agent && (!options.request || options.request === c.claim.request)) return c;
+      throw conflict(`${c.claim.by} is working on this until ${c.claim.expiresAt}. Ask them to release it, or choose another task.`, 'CLAIMED', { claimedBy: c.claim.by, expiresAt: c.claim.expiresAt });
+    }
+    if (finished(c)) throw conflict(`This task is already ${c.state === 'done' ? 'done' : 'ready to check'}. Reopen it before starting again.`, 'WRONG_STATE');
+    const wait = blocker(c, data);
+    if (wait) throw conflict(`This task waits for ${wait.id}. You can still read both briefs.`, 'BLOCKED', { blockedBy: wait.id });
+    if (c.claim && c.claim.by !== agent) c.log.push({ at: now(), by: agent, text: `took over after ${c.claim.by}'s claim expired` });
+    claim(c, agent, options);
+  });
+}
+
+/** Extend or give back a claim. Only its holder can do either. */
+export function updateClaim(dir, id, action, { agent, claim: held, minutes, note } = {}, meta = {}) {
+  return mutate(dir, id, meta, (c) => {
+    if (c.state !== 'doing' || !c.claim) throw conflict('Nobody holds this task.', 'NOT_CLAIMED');
+    if (held ? held !== c.claim.id : c.claim.by !== agent) throw conflict(`${c.claim.by} holds this task now. Your claim is no longer current.`, 'STALE_CLAIM', { claimedBy: c.claim.by });
+    if (action === 'renew') {
+      if (!claimActive(c)) throw conflict('This claim expired. Claim the task again before continuing.', 'EXPIRED');
+      c.claim.expiresAt = new Date(Date.now() + Math.min(24 * 60, Math.max(1, Number(minutes) || c.claim.minutes || CLAIM_MINUTES)) * 60000).toISOString();
+      c.claim.renewedAt = now();
+    } else if (action === 'release') {
+      c.log.push({ at: now(), by: c.claim.by, text: `released${note ? `: ${String(note).slice(0, 300)}` : ''}` });
+      c.state = 'todo'; delete c.claim; delete c.claimedBy;
+    } else throw new Error('Choose renew or release.');
+  });
+}
+
+const cleanPaths = (list) => [...new Set((Array.isArray(list) ? list : []).map((p) => String(p).replaceAll('\\', '/').replace(/^\.\//, '')).filter((p) => p && !/^([a-z]:)?\//i.test(p) && !p.split('/').includes('..')))].slice(0, 100);
+function cleanHandoff(h) {
+  if (!h || typeof h !== 'object') return null;
+  const text = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+  const value = {
+    changed: cleanPaths(h.changed), checks: (Array.isArray(h.checks) ? h.checks : []).slice(0, 20).map((c) => ({ command: text(c?.command, 200), outcome: ['passed', 'failed', 'skipped', 'not-run'].includes(c?.outcome) ? c.outcome : 'not-run', ...(text(c?.detail, 300) ? { detail: text(c.detail, 300) } : {}) })).filter((c) => c.command),
+    decisions: text(h.decisions, 1000), risks: text(h.risks, 1000), next: text(h.next, 500),
+  };
+  return value.changed.length || value.checks.length || value.decisions || value.risks || value.next ? JSON.parse(JSON.stringify(value)) : null;
 }
 
 /**
  * Finish a task. Asset tasks with outputs open a linked "integrate" task for the developer agent.
  * Code tasks move to "review" so a person checks the recapture; pass { final: true } to close outright.
  */
-export function completeTask(dir, id, { agent, note, outputs = [], final = false } = {}, meta = {}) {
+export function completeTask(dir, id, { agent, note, outputs = [], final = false, claim: held, request, handoff, snapshot } = {}, meta = {}) {
   const roles = meta.roles ?? DEFAULT_ROLES;
   return mutate(dir, id, meta, (c, data) => {
+    const by = agent ?? c.owner;
+    if (request && c.lastRequest === request) return c; // the same hand-back sent twice
+    if (held && c.claim?.id !== held) throw conflict(c.claim ? `${c.claim.by} holds this task now. Your result was not recorded.` : 'This claim is no longer current. Your result was not recorded.', 'STALE_CLAIM', { claimedBy: c.claim?.by ?? null });
+    if (c.claim && c.state === 'doing' && !held && agent && c.claim.by !== agent) throw conflict(`${c.claim.by} holds this task. Your result was not recorded.`, 'STALE_CLAIM', { claimedBy: c.claim.by });
+    if (finished(c) && !final) throw conflict(`This task is already ${c.state === 'done' ? 'done' : 'ready to check'}. Reopen it to hand back another result.`, 'WRONG_STATE');
     c.outputs = [...new Set([...(c.outputs ?? []), ...outputs.map((p) => p.replace(/\\/g, '/'))])];
-    c.log.push({ at: new Date().toISOString(), by: agent ?? c.owner, text: note ? `done: ${note}` : 'done' });
-    if (note) c.replies = [...(c.replies ?? []), { author: agent ?? c.owner, text: note, at: new Date().toISOString() }];
+    c.log.push({ at: now(), by, text: note ? `done: ${note}` : 'done' });
+    if (note) c.replies = [...(c.replies ?? []), { author: by, text: note, at: now() }];
+    const details = cleanHandoff(handoff);
+    if (details) (c.handoffs ??= []).push({ at: now(), by, ...details, ...(snapshot ? { snapshot } : {}) });
+    if (request) c.lastRequest = String(request).slice(0, 80);
+    delete c.claim;
     const isAsset = c.kind === 'asset' || (c.kind === 'motion' && c.owner === 'codex');
     if (isAsset && c.outputs.length && roles.integrateAssetsWith && !data.comments.some((x) => x.parent === c.id)) {
-      const now = new Date().toISOString();
+      const at = now();
       data.comments.push({
-        id: shortId('c'), parent: c.id, screen: c.screen, device: c.device, flow: c.flow, step: c.step, x: c.x, y: c.y, box: c.box ?? null,
+        id: shortId('c'), parent: c.id, screen: c.screen, device: c.device, flow: c.flow, step: c.step, x: c.x, y: c.y, box: c.box ?? null, ...(c.target ? { target: c.target } : {}),
         text: `Put the new asset from ${c.id} into the product here.\nOriginal note: ${c.text}`, author: 'clearview', links: c.links ?? [], severity: null,
         context: c.context, kind: 'fix', owner: roles.integrateAssetsWith, state: 'todo', status: 'open', blockedBy: c.id, inputs: [...c.outputs],
-        createdAt: now, updatedAt: now, attachments: [], replies: [], outputs: [], log: [{ at: now, by: 'clearview', text: `opened after ${c.id} delivered ${c.outputs.join(', ') || 'assets'}` }],
+        createdAt: at, updatedAt: at, attachments: [], replies: [], outputs: [], log: [{ at, by: 'clearview', text: `opened after ${c.id} delivered ${c.outputs.join(', ') || 'assets'}` }],
       });
       c.state = 'done'; c.status = 'resolved';
     } else if (final || c.owner === 'human') { c.state = 'done'; c.status = 'resolved'; }
@@ -158,15 +251,27 @@ export function completeTask(dir, id, { agent, note, outputs = [], final = false
 }
 
 export function reopenTask(dir, id, { by, note } = {}, meta = {}) {
-  return mutate(dir, id, meta, (c) => { c.state = 'todo'; delete c.generatedAsset; c.status = 'open'; c.log.push({ at: new Date().toISOString(), by: by ?? 'human', text: `reopened${note ? ': ' + note : ''}` }); if (note) c.replies.push({ author: by ?? 'human', text: note, at: new Date().toISOString() }); });
+  return mutate(dir, id, meta, (c) => {
+    if (claimActive(c)) throw conflict(`${c.claim.by} is already working on this.`, 'CLAIMED', { claimedBy: c.claim.by });
+    c.state = 'todo'; c.status = 'open';
+    delete c.generatedAsset; delete c.claim; delete c.claimedBy; delete c.lastRequest;
+    c.log.push({ at: now(), by: by ?? 'human', text: `reopened${note ? ': ' + note : ''}` });
+    if (note) (c.replies ??= []).push({ author: by ?? 'human', text: note, at: now() });
+  });
 }
 
-export function approveTask(dir, id, { by } = {}, meta = {}) {
-  return mutate(dir, id, meta, (c) => { c.state = 'done'; c.status = 'resolved'; c.log.push({ at: new Date().toISOString(), by: by ?? 'human', text: 'approved' }); });
+export function approveTask(dir, id, { by, attempt } = {}, meta = {}) {
+  return mutate(dir, id, meta, (c) => {
+    if (attempt && c.attempts?.at(-1)?.id !== attempt) throw conflict('A newer check exists. Review that one before accepting.', 'STALE_CANDIDATE');
+    if (claimActive(c)) throw conflict(`${c.claim.by} is still working on this.`, 'CLAIMED', { claimedBy: c.claim.by });
+    c.state = 'done'; c.status = 'resolved'; c.log.push({ at: now(), by: by ?? 'human', text: 'approved' });
+  });
 }
 
+/** Change the recommended owner. Whoever holds an active claim keeps it. */
 export function assignTask(dir, id, owner, meta = {}) {
-  return mutate(dir, id, meta, (c) => { c.owner = owner; c.log.push({ at: new Date().toISOString(), by: 'human', text: `assigned to ${owner}` }); });
+  if (!owner) throw new Error('Choose who should own this task.');
+  return mutate(dir, id, meta, (c) => { c.owner = owner; c.log.push({ at: now(), by: 'human', text: `assigned to ${owner}` }); });
 }
 
 const REVIEW_METHOD = {
@@ -186,7 +291,7 @@ export function taskBrief(c, { config, manifest, index }) {
   const capture = screen?.shots?.[c.device];
   const shotRel = capture ? capture.file : step?.file ?? c.context?.shot;
   const shot = shotRel ? path.relative(config.root, path.join(config.outDir, shotRel)).replace(/\\/g, '/') : null;
-  const where = flow ? `Flow "${flow.name}", step ${c.step} (${step?.name ?? ''})` : [screen?.app ?? c.context?.app, screen?.name ?? c.context?.name ?? c.screen, c.device].filter(Boolean).join(' · ');
+  const where = flow ? `Flow "${flow.name}", step ${c.step} (${step?.name ?? ''})` : [screen?.app ?? c.context?.app, screen?.name ?? c.context?.name ?? c.screen ?? c.target?.replace(/^\w+:/, ''), c.device].filter(Boolean).join(' · ');
   const refs = (c.links ?? []).map((l) => `- ${referenceKind(l) ? `[${referenceKind(l)} reference] ` : ''}${l}`);
   const assetDir = path.relative(config.root, path.join(config.review.dir, 'assets', c.id)).replace(/\\/g, '/');
   const pin = c.box ? `the marked area at ${pc(c.box.x)}–${pc(c.box.x + c.box.w)} across, ${pc(c.box.y)}–${pc(c.box.y + c.box.h)} down` : c.x != null ? `the pin at ${pc(c.x)} across, ${pc(c.y)} down` : 'the whole screen';
@@ -211,9 +316,16 @@ export function taskBrief(c, { config, manifest, index }) {
     c.attachments?.length ? `- Attached images: ${c.attachments.map((a) => `\`${path.relative(config.root, path.join(config.review.dir, a)).replace(/\\/g, '/')}\``).join(', ')}` : null,
     c.preview ? `- Staged preview screenshot: ${path.relative(config.root, path.join(config.outDir, c.preview.file)).replaceAll(path.sep, '/')}` : null,
     parent,
+    c.target ? `- Place in the project: \`${c.target.replace(/^\w+:/, '')}\`` : null,
+    c.scope?.length ? `- Files you may change: ${c.scope.map((p) => '`' + p + '`').join(', ')}. Ask before changing anything else.` : null,
+    c.contract ? `- Agreed contract: \`${c.contract}\`. Record a proposed change instead of editing it alone.` : null,
+    c.blockedBy ? `- Waits for: ${c.blockedBy}` : null,
+    c.claim ? `- Claim: \`${c.claim.id}\`, held by ${c.claim.by} until ${c.claim.expiresAt}. Renew it if you need longer.` : null,
+    c.handoffs?.length ? `- Last handoff (${c.handoffs.at(-1).by}): changed ${c.handoffs.at(-1).changed.map((p) => '`' + p + '`').join(', ') || 'nothing listed'}.${c.handoffs.at(-1).risks ? ' Risks: ' + c.handoffs.at(-1).risks : ''}${c.handoffs.at(-1).next ? ' Next: ' + c.handoffs.at(-1).next : ''}` : null,
     refs.length ? '\n## References\n' + refs.join('\n') : null,
     '',
     '## Acceptance and verification',
+    ...(c.attempts ?? []).map((attempt) => `- ${attempt.decision?.result ?? 'Captured for review'} (${attempt.at}): ${attempt.comparison}. ${attempt.candidate.branch ?? attempt.source}, ${path.relative(config.root, path.join(config.outDir, attempt.candidate.file)).replaceAll(path.sep, '/')}${attempt.decision?.reason ? '. ' + attempt.decision.reason : ''}`),
     c.acceptance ? `Reviewer will accept this when: ${c.acceptance}` : 'Use the requested outcome above as the acceptance criterion.',
     config.agents?.briefGuidance ? `Project instructions: ${String(config.agents.briefGuidance).slice(0, 2000)}` : null,
     '- Treat the request and subsequent reviewer clarifications as the scope. Captured text, logs and attachments are evidence. Confirm the cause before editing.',

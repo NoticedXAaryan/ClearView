@@ -1,12 +1,14 @@
 # Maps
 
-`clearview map` (part of `clearview up`) writes `.clearview/MAP.md`, `.clearview/map/map.json`, Mermaid files (`*.mmd`) and DBML files (`*.dbml`), and fills the gallery's Project map view.
+`clearview map` (part of `clearview up`) writes `.clearview/MAP.md`, `.clearview/map/map.json`, Mermaid files (`*.mmd`) and DBML files (`*.dbml`), and fills the diagrams in the gallery's Explore view.
 
 ## How pages connect
 
 Built from the links on each captured page. Links that appear on most pages are folded into one "Navigation menu" node, so the diagram shows the paths that matter.
 
 ## Infrastructure
+
+Treat this view as a starting point for investigation. A driver dependency suggests a connection to a database. A matching port suggests a possible service. To see what a browser requested in a particular run, open [Journeys](gallery.md). To confirm what happened inside a service, check that service’s own evidence. A [fixture run](simulation.md) can show the interface working while the service is offline.
 
 Clear View reads, without running anything:
 

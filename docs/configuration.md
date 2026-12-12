@@ -27,6 +27,8 @@ export default {
 
 ## Apps
 
+For isolated frontend testing, per-step expectations, OpenAPI response checks and fixed displays, see [Test a journey without the backend](simulation.md).
+
 ```js
 {
   name: 'Admin',
@@ -80,6 +82,18 @@ flows: [{
 Clear View records document and API requests to the app while a scripted journey runs. Set `trace.routes` to label requests with route patterns such as `/api/orders/:id`. Unknown paths appear as **Unlabelled route**. Pass a public label as the second argument to `click` to identify the action in the recording.
 
 Backend phases are optional. Allow-list phase names with `trace.phases` and have the app emit timings such as `Server-Timing: database;dur=12.5, render;dur=4.2`. Clear View saves the selected names and durations. Set `trace: false` to turn off collection for a journey. [Server-Timing syntax and options](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Server-Timing)
+
+## Source index
+
+```js
+project: {
+  exclude: ['generated/', '*.snap'],          // .gitignore syntax, added to your own ignore rules
+  maxFiles: 200000,
+  docs: { include: ['docs/**'], exclude: [] }, // which guides Documents may show
+},
+```
+
+All of it is optional. See [Understand a project](explore.md).
 
 ## Maps
 

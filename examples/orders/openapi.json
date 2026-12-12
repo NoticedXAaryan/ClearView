@@ -1,0 +1,26 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Orders demo", "version": "1.0.0" },
+  "paths": {
+    "/api/orders/{id}": {
+      "get": {
+        "operationId": "readOrder",
+        "responses": {
+          "200": { "description": "The order", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } } }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Order": {
+        "type": "object",
+        "required": ["id", "title", "status", "items"],
+        "properties": {
+          "id": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" },
+          "items": { "type": "array", "items": { "type": "object", "required": ["name", "quantity"], "properties": { "name": { "type": "string" }, "quantity": { "type": "integer" } } } }
+        }
+      }
+    }
+  }
+}

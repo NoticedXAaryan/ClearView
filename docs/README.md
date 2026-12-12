@@ -1,17 +1,21 @@
 # Clear View documentation
 
+## What are you trying to do?
+
+| Goal | Start here | Next step |
+|---|---|---|
+| Get a first capture | [Getting started](getting-started.md) | [Configuration](configuration.md) |
+| Understand a screen | [Using the gallery](gallery.md) | [Health checks](health-checks.md) |
+| Reproduce a failure without a backend | [Simulating journeys](simulation.md) | [Inspect the recording](gallery.md) |
+| Find who uses a file and what to test | [Understand a project](explore.md) | [Command reference](cli.md) |
+| Understand services and data | [Maps](maps.md) | [Command reference](cli.md) |
+| Get a fix reviewed | [From finding to reviewed change](project-review.md) | [AI agents and tasks](ai-agents.md) |
+| Explain the workflow to someone new | [Plain-language guide](simple-guide.md) | [FAQ](faq.md) |
+
+## Extend and export
+
 - [Reference lab and asset generators](reference-lab.md)
-- [From finding to reviewed change](project-review.md)
-- [Getting started](getting-started.md)
-- [Plain-language guide](simple-guide.md) — no technical background needed
-- [Using the gallery](gallery.md)
-- [AI agents and the task pipeline](ai-agents.md)
-- [Configuration](configuration.md)
-- [Health checks](health-checks.md)
-- [Maps](maps.md)
 - [Plugins](plugins.md)
 - [Open Design export](open-design.md)
-- [Command reference](cli.md)
-- [FAQ](faq.md)
 - [Dependency licences](licenses.md)
 - [Brand vision](brand.md)

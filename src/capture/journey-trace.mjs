@@ -1,5 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { patternToRegExp } from '../discover/index.mjs';
+import { compareShape } from './contracts.mjs';
+import { correlationKey } from '../project/traces.mjs';
 
 const REQUEST_LIMIT = 250;
 const TYPES = new Set(['document', 'xhr', 'fetch']);
@@ -16,15 +18,20 @@ export function serverPhases(header, allowed) {
 }
 
 /** Store only configured structural route labels, HTTP metadata and selected server timing phases. */
-export function recordJourney(origin, { routes = [], phases = [] } = {}) {
+export function recordJourney(origin, { routes = [], phases = [], correlation = null, operations = null } = {}) {
   const start = performance.now();
   const now = () => performance.now() - start;
   const patterns = routes.map((route) => ({ route, match: patternToRegExp(route) }));
   const allowed = new Set(phases);
   const requests = [];
+  const owners = new WeakMap();
+  const pathnames = new WeakMap();
   const actions = [];
   const listeners = [];
   const pendingHeaders = new Set();
+  const shapes = new WeakMap();
+  const correlationHeader = typeof correlation === 'string' && /^[a-z0-9-]{1,60}$/i.test(correlation) ? correlation.toLowerCase() : null;
+  const declared = [...(operations?.values() ?? [])].filter((op) => op.schemas).map((op) => ({ op, match: patternToRegExp(op.route) }));
   let dropped = 0;
   function attach(page) {
     if (!origin) return;
@@ -38,12 +45,21 @@ export function recordJourney(origin, { routes = [], phases = [] } = {}) {
       const route = patterns.find(({ match }) => match.test(url.pathname))?.route ?? 'Unlabelled route';
       const item = { route, method: req.method(), type: req.resourceType(), atMs, durationMs: null, status: null, outcome: 'pending', phases: [] };
       requests.push(item);
+      owners.set(item, page);
+      pathnames.set(item, url.pathname);
       active.set(req, item);
     };
     const onResponse = (response) => {
       const item = active.get(response.request());
       if (!item) return;
       item.status = response.status();
+      const wait = (work) => { const job = work.catch(() => {}).finally(() => pendingHeaders.delete(job)); pendingHeaders.add(job); };
+      // Only a digest of the correlation value is kept, to join a local trace file later.
+      if (correlationHeader) wait(response.headerValue(correlationHeader).then((value) => { if (value) item.correlation = correlationKey(value); }));
+      const contract = declared.find(({ op, match }) => op.method === item.method && match.test(pathnames.get(item)));
+      const schema = contract?.op.schemas[item.status] ?? contract?.op.schemas[`${Math.floor(item.status / 100)}XX`];
+      // The body is read in memory to compare declared fields. Only field names and types leave this function.
+      if (schema) wait(response.json().then((body) => { shapes.set(item, compareShape(schema, body, contract.op.document)); }, () => { shapes.set(item, [{ field: '(response)', expected: 'JSON', observed: 'unreadable' }]); }));
       if (!allowed.size) return;
       const read = response.headerValue('server-timing').then((header) => { item.phases = serverPhases(header, allowed); }).catch(() => {})
         .finally(() => pendingHeaders.delete(read));
@@ -63,6 +79,19 @@ export function recordJourney(origin, { routes = [], phases = [] } = {}) {
   return {
     now, attach,
     checkpoint() { return { atMs: now(), dropped }; },
+    since(page, previous) {
+      const recent = requests.filter((item) => owners.get(item) === page && item.atMs > (previous?.atMs ?? -1));
+      return {
+        matching(route, method) {
+          const pattern = patternToRegExp(route);
+          return recent.filter((item) => item.method === method && pattern.test(pathnames.get(item)));
+        },
+        dropped: dropped - (previous?.dropped ?? 0),
+        phaseAllowed: (name) => allowed.has(name),
+        readPhases: () => Promise.allSettled(pendingHeaders),
+        shapeOf: (item) => shapes.get(item) ?? null,
+      };
+    },
     click(atMs, matched, label) {
       if (actions.length < REQUEST_LIMIT) actions.push({ atMs, type: 'click', matched, label: typeof label === 'string' ? label.slice(0, 80) : null });
     },

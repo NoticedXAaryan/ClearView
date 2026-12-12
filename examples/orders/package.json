@@ -1,0 +1,8 @@
+{
+  "name": "orders-demo",
+  "private": true,
+  "type": "module",
+  "description": "Two small apps, one service and shared packages for tracing a feature from click to data",
+  "workspaces": ["apps/*", "services/*", "packages/*"],
+  "scripts": { "start": "node server.mjs --port 4571" }
+}

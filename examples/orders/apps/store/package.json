@@ -1,0 +1,1 @@
+{ "name": "@orders/store", "private": true, "type": "module", "dependencies": { "@orders/sdk": "*", "@orders/ui": "*" } }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { loadReview, saveReview } from '../review/store.mjs';
+import { changeReview, loadReview } from '../review/store.mjs';
 import { taskBrief } from './tasks.mjs';
 import { readJson } from '../util/common.mjs';
 
@@ -44,12 +44,11 @@ export async function runAsset(config, id, action, meta, source) {
   const lock = path.join(dir, '.generating');
   try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx' }); }
   catch (err) { if (err.code === 'EEXIST') throw new Error('Generation is already in progress for this task.'); throw err; }
-  const update = (fields) => {
-    const { data, task: current } = lookup();
-    Object.assign(current, fields, { updatedAt: new Date().toISOString() });
-    saveReview(config.review.dir, data, meta);
-    return current;
-  };
+  const update = (fields) => changeReview(config.review.dir, meta, (data) => {
+    const current = data.comments.find((c) => c.id === id && c.kind === 'asset');
+    if (!current) throw new Error('Asset task not found.');
+    return Object.assign(current, fields, { updatedAt: new Date().toISOString() });
+  });
   try {
     const current = lookup().task;
     if (current.generatedAsset) return current;

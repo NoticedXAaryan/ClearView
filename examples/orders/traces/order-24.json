@@ -1,0 +1,12 @@
+{
+  "traceId": "synthetic-order-24",
+  "spans": [
+    { "id": "a1", "service": "orders", "name": "GET /api/orders/:id", "startMs": 0, "durationMs": 18, "outcome": "ok" },
+    { "id": "a2", "parent": "a1", "service": "orders", "name": "read order", "startMs": 3, "durationMs": 9, "outcome": "ok" },
+    { "id": "b1", "parent": "a1", "service": "history", "name": "load order history", "startMs": 14, "durationMs": 5, "outcome": "ok" },
+    { "id": "c1", "parent": "b1", "service": "inventory", "name": "check stock", "startMs": 25, "durationMs": 120, "outcome": "ok" },
+    { "id": "c2", "parent": "b1", "service": "notification", "name": "send receipt", "startMs": 26, "durationMs": 60, "outcome": "timeout" },
+    { "id": "c3", "parent": "b1", "service": "notification", "name": "send receipt", "startMs": 140, "durationMs": 35, "outcome": "ok" },
+    { "id": "d1", "parent": "not-recorded", "service": "archive", "name": "store copy", "startMs": 190, "durationMs": 12, "outcome": "ok" }
+  ]
+}

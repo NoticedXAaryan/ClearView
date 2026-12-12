@@ -1,12 +1,14 @@
 <p align="center"><img src="docs/assets/winged-eye.png" width="124" height="124" alt="Clear View winged eye"></p>
 
 <h1 align="center">Clear View</h1>
-<p align="center"><strong>Point at a problem in your app. Give your coding agent the screenshot, the evidence, and a definition of fixed.</strong></p>
+<p align="center"><strong>Test the whole journey. See where it breaks. Give your agent a fix you can verify.</strong></p>
 <p align="center"><a href="#try-the-demo">Try the demo</a> · <a href="docs/README.md">Documentation</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="LICENSE">MIT licence</a></p>
 
-Clear View is a local visual review workspace for developers using tools like Codex and Claude Code. It captures your running web app at several screen sizes. You can see what broke, pin feedback to the exact spot, and review the change beside the original capture. You can explore the demo without an AI account.
+Clear View is a local testing and review workspace for web apps. Scan a folder to see its apps and connections, or start with a screen check or a recorded journey. Follow the user's steps, inspect the requests and checks behind each step, then send a specific fix to your coding agent and review the result. For a fixed display, use its native viewport. You can explore the demos without an AI account.
 
-![Overview of the bundled demo showing a page that scrolls horizontally and an About page returning HTTP 404](docs/assets/demo-overview.png)
+To try a simulated dispatch journey with the application server turned off, run `node bin/clearview.mjs up -c examples/basic/fixture.config.mjs --no-deps` after installing the prerequisites below. The app runs in Chromium using local fixture responses, including the API response. Open **Journeys → Check dispatch queue** to inspect its steps.
+
+![Home page of the bundled demo showing a page that scrolls horizontally and an About page returning HTTP 404](docs/assets/demo-overview.png)
 
 The bundled demo has a deliberately wide table. Clear View shows how far it overflows and which capture it affected. Open that finding, choose **Request a fix**, and specify what success looks like in your own words. For example, “I should be able to read the page on my phone without scrolling the entire page sideways.”
 
@@ -23,7 +25,17 @@ pnpm run example:basic
 node bin/clearview.mjs serve -c examples/basic/clearview.config.mjs
 ```
 
-Open the local address printed by the server. Choose **Screens**, open **Wide table**, and inspect the desktop and phone captures. On the **Agent board**, open your fix request to see the same brief your connected agent can pick up. Press Ctrl+C in the terminal when finished.
+Open the local address printed by the server. Choose **Screens**, open **Wide table**, and inspect the desktop and phone captures. In **Changes**, open your fix request to see the same brief your connected agent can pick up. Press Ctrl+C in the terminal when finished.
+
+## Understand a codebase first
+
+```bash
+clearview scan
+clearview project impact packages/ui/src/Button.tsx
+clearview serve
+```
+
+This works in any folder before setup. It reads files locally and runs nothing from the project. See [Understand a project](docs/explore.md).
 
 ## Review your own app
 
@@ -45,7 +57,7 @@ Choose real section references, attach them to a screen, or request an image or 
 
 ## From finding to reviewed fix
 
-Open a finding, choose **Request a fix**, and describe what should happen. Clear View records the observation, your acceptance check and a review-time screenshot. Open **View brief** on the Agent board to see exactly what your agent receives. Keep redesign experiments in a task-specific Git worktree and adopt selected commits after review.
+Open a finding, choose **Request a fix**, and describe what should happen. Clear View records the observation, your acceptance check and a review-time screenshot. Open **View brief** in Changes to see exactly what your agent receives. Keep redesign experiments in a task-specific Git worktree and adopt selected commits after review.
 
 Connect an existing client with `clearview setup --connect codex` (also Claude Code and Cursor). The workspace also reads native mobile JUnit results, public-page search signals and measured Google Search Console performance. [Project review guide](docs/project-review.md)
 
@@ -59,15 +71,17 @@ For Android, open a screen on an authorized emulator or phone and run `clearview
 
 | | |
 |---|---|
+| **Evidence path** | Follow a failed step from the screen to the request, handler and table. A missing link is shown as missing. |
+| **Documents** | Read the project's own guides and see which instructions no longer match the source. |
 | **Screens** | A picture of every page on every device, found automatically from your code (Next.js, React Router) plus any screens you list. Signs in with test accounts you provide. |
 | **Point and note** | Click to drop a pin, drag to mark an area, write what should change. Paste Pinterest, Dribbble or any links as inspiration, or attach an image. No forms to fill in: Clear View guesses the type of change and who should do it, and you can change either with one click. |
 | **Tasks for AI agents** | Every note is a task with a full brief: the screenshot, the exact spot, the live URL, the source file, your references and style direction. Codex and Claude Code get their next task with one command or through MCP. |
 | **Device comparison** | Capture one page at a named device preset and compare two screenshots side by side. `clearview devices` lists the built-in presets. |
 | **References** | Get source links for a concrete design question and create a research task tied to a screen. An agent with Lazyweb can search for real product patterns and return references for review. |
-| **Integrations** | Generate connection setup for Codex, Claude Code, Antigravity, Cursor or a compatible MCP client. Register a custom CLI agent and set the recommended owner by task type. |
+| **Settings** | Generate connection setup for Codex, Claude Code, Antigravity, Cursor or a compatible MCP client. Register a custom CLI agent and set the recommended owner by task type. |
 | **Journeys** | Replay scripted walk-throughs and inspect the application requests each step started. See backend phase timings when your app reports them. |
 | **Health** | One score and plain-language explanations: what works, what is slow, what fails on phones, accessibility problems (axe-core), security headers, cookies, secrets committed to the repo, vulnerable packages, broken links, pages nobody checked. |
-| **Project map** | Follow page links, inspect services and database diagrams, and search environment variable names to find where they are declared and used. |
+| **Explore** | Ask who uses a file, what an edit can break and which test to run. Answers cite the line and say what is unknown. No config or browser needed. Follow page links, inspect services and database diagrams, and search environment variable names to find where they are declared and used. |
 | **Agent index** | `.clearview/index.json` maps every screen to its route, source file, screenshot and findings, so agents find the right code immediately instead of searching. |
 | **Simple mode** | On by default. Everything is explained in everyday words; switch it off for technical detail. Light, dark or match-your-system theme. |
 
@@ -86,7 +100,7 @@ For Android, open a screen on an authorized emulator or phone and run `clearview
  Claude Code: clearview tasks next --agent claude → puts it in the page, recaptures → tasks done <id>
         │
         ▼
- you: Agent board → "Ready to check" → Looks good, or Not yet + a reply
+ you: Changes → "Ready to check" → Looks good, or Not yet + a reply
 ```
 
 Compatible clients can also connect over MCP and call tools such as `clearview_next_task` directly. See [AI agents and integrations](docs/ai-agents.md).

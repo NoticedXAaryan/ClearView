@@ -3,12 +3,16 @@
 // the video so the gallery can jump to the moment each screenshot was taken.
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { launch, newContext, contextOptions, authProfile } from './browser.mjs';
 import { inspectPage, issuesFor, watchPage } from './checks.mjs';
 import { loadManifest, saveManifest } from './capture.mjs';
 import { resolveSecret } from '../config.mjs';
 import { slug, sleep, log } from '../util/common.mjs';
 import { recordJourney } from './journey-trace.mjs';
+import { apiOperations, appInScenario, scenarioVersion, stepChecks, stepResources } from './simulation.mjs';
+import { recordHistory } from '../project/history.mjs';
+import { projectContext, readSnapshot } from '../project/snapshot.mjs';
 
 /** Click the first visible, enabled control whose text or aria-label matches one of the patterns, in priority order. */
 export async function clickText(page, patterns) {
@@ -25,45 +29,72 @@ export async function clickText(page, patterns) {
   }, sources);
 }
 
-export async function runFlows(config, { only } = {}) {
+export async function runFlows(config, { only, scenario = null } = {}) {
   const flows = config.flows.filter((f) => !only || slug(f.name) === slug(only) || f.name === only);
   if (!flows.length) { log('No flows matched.'); return { count: 0 }; }
   const manifest = loadManifest(config);
   manifest.flows ??= [];
+  let failed = 0;
+  const recorded = [];
   const browser = await launch(config);
   try {
     for (const flow of flows) {
       log(`\n▶ flow: ${flow.name}`);
-      const result = await runFlow(browser, config, flow);
-      manifest.flows = [...manifest.flows.filter((f) => f.id !== result.id), result];
+      const result = await runFlow(browser, config, flow, scenario);
+      recorded.push(result.id);
+      if (result.error || result.steps.some((s) => s.checks.some((c) => c.outcome !== 'passed'))) failed++;
+      const previous = manifest.flows.findIndex((f) => f.id === result.id);
+      if (previous < 0) manifest.flows.push(result);
+      else manifest.flows[previous] = result;
       saveManifest(config, manifest);
       log(`  ${result.steps.length} steps${result.video ? ', video ' + result.video : ''}${result.error ? ', ERROR ' + result.error : ''}`);
     }
   } finally {
     await browser.close();
   }
-  return { count: flows.length, manifest };
+  remember(config, manifest, { flows: recorded });
+  return { count: flows.length, failed, manifest };
 }
 
-async function runFlow(browser, config, flow) {
-  const id = slug(flow.name);
-  const app = config.apps.find((a) => a.id === flow.app || a.name === flow.app) ?? null;
-  const device = flow.device ?? 'desktop';
-  const dir = path.join(config.outDir, 'flows', id);
-  fs.rmSync(dir, { recursive: true, force: true });
+/** Keep a short run history. It is a convenience, so a failure here never fails the run. */
+export function remember(config, manifest, what) {
+  try { recordHistory(config, manifest, { ...what, snapshot: readSnapshot(projectContext(config))?.snapshot ?? null }); } catch (error) { log(`  Run history was not updated (${error.code ?? error.message}).`); }
+}
+
+async function runFlow(browser, config, flow, scenario) {
+  const id = slug(flow.name) + (scenario ? `--${scenario}` : '');
+  const base = config.apps.find((a) => a.id === flow.app || a.name === flow.app) ?? null;
+  const app = scenario ? appInScenario(base, scenario) : base;
+  const device = flow.device ?? app?.nativeDevice ?? 'desktop';
+  if (app?.nativeDevice && device !== app.nativeDevice) throw new Error(`This app uses its native device "${app.nativeDevice}".`);
+  if (flow.app && !app) throw new Error('Unknown journey app: ' + flow.app);
+  const operations = apiOperations(app?.openapi);
+  const mediaDir = `flows/${id}/${randomUUID()}`;
+  const dir = path.join(config.outDir, mediaDir);
   fs.mkdirSync(dir, { recursive: true });
-  const videoDir = path.join(config.outDir, '.video-tmp', id);
+  const videoDir = path.join(dir, '.video-tmp');
   const record = flow.video !== false;
   const extra = record ? { recordVideo: { dir: videoDir, size: config.devices[device].viewport } } : {};
-  const { context, auth } = await newContext(browser, config, device, flow.auth ?? null, extra);
+  const { context, auth, unmatched } = await newContext(browser, config, device, flow.auth ?? null, extra, app);
   const page = await context.newPage();
   const started = Date.now();
   const steps = [];
   const extraContexts = [];
-  const watcher = watchPage(page, config, app ? new URL(app.baseUrl).origin : 'http://');
   const traceOrigin = app?.baseUrl ?? flow.startUrl;
-  const traceRoutes = manifestRoutes(app, config);
-  const trace = flow.trace === false ? null : recordJourney(traceOrigin ? new URL(traceOrigin).origin : null, { routes: traceRoutes, ...(flow.trace ?? {}) });
+  const watchers = new Map();
+  function observe(target) {
+    const watcher = watchPage(target, config, traceOrigin ? new URL(traceOrigin).origin : 'http://');
+    const offset = Date.now() - started;
+    const documentStatus = (response) => {
+      const request = response.request();
+      if (request.isNavigationRequest() && request.frame() === target.mainFrame()) watcher.status = response.status();
+    };
+    target.on('response', documentStatus);
+    watchers.set(target, { watcher, offset, detach: () => target.off('response', documentStatus) });
+  }
+  observe(page);
+  const traceRoutes = [...new Set([...(flow.trace?.routes ?? []), ...[...operations.values()].map((op) => op.route), ...manifestRoutes(app, config)])];
+  const trace = flow.trace === false ? null : recordJourney(traceOrigin ? new URL(traceOrigin).origin : null, { ...flow.trace, routes: traceRoutes, operations });
   const boundaries = [];
   trace?.attach(page);
   let error = null;
@@ -71,25 +102,38 @@ async function runFlow(browser, config, flow) {
   const step = async (name, opts = {}) => {
     const target = opts.page ?? page;
     const stepDevice = opts.device ?? target.__clearviewDevice ?? device;
+    if (app?.nativeDevice && stepDevice !== app.nativeDevice) throw new Error('Step device differs from the native display.');
     if (opts.settleMs !== 0) await sleep(opts.settleMs ?? 600);
     const n = String(steps.length + 1).padStart(2, '0');
     const label = name ?? (await inspectPage(target, config)).heading ?? `step ${n}`;
-    const file = `flows/${id}/${n}-${slug(label)}.png`;
-    await target.screenshot({ path: path.join(config.outDir, file), fullPage: opts.fullPage ?? false, animations: 'allow' }).catch(() => {});
+    const file = `${mediaDir}/${n}-${slug(label)}.png`;
+    const captured = await target.screenshot({ path: path.join(config.outDir, file), fullPage: !app?.nativeDevice && (opts.fullPage ?? false), animations: 'allow' }).then(() => true, () => false);
     const inspection = await inspectPage(target, config);
-    const issues = issuesFor({ status: 200, requestedUrl: target.url(), finalUrl: target.url(), inspection, events: target === page ? { ...watcher.events } : {} });
-    watcher.events.console = []; watcher.events.pageErrors = []; watcher.events.requests = [];
-    steps.push({ n: steps.length + 1, name: label, file, url: target.url(), device: stepDevice, heading: inspection.heading, issues, t: target === page ? (Date.now() - started) / 1000 : null });
+    const observed = watchers.get(target);
+    const issues = issuesFor({ status: observed?.watcher.status, requestedUrl: target.url(), finalUrl: target.url(), inspection, events: observed?.watcher.events });
+    if (observed) {
+      for (const issue of issues) if (issue.firstMs != null) { issue.firstMs += observed.offset; issue.lastMs += observed.offset; }
+      const events = observed.watcher.events;
+      events.console = []; events.pageErrors = []; events.requests = [];
+      events.timing.clear();
+    }
+    const elapsedMs = Date.now() - started;
+    const recent = trace?.since(target, boundaries.at(-1));
     if (trace) boundaries.push(trace.checkpoint());
+    const checks = await stepChecks(target, opts.expect ?? [], recent, operations, elapsedMs);
+    const resources = await stepResources(target);
+    steps.push({ n: steps.length + 1, name: label, file: captured ? file : null, url: target.url(), device: stepDevice, heading: inspection.heading, issues, checks, resources, elapsedMs, t: target === page ? elapsedMs / 1000 : null });
     log(`  ${n} ${label}${issues.some((i) => i.severity !== 'info') ? ' ⚠ ' + issues.map((i) => i.kind).join(',') : ''}`);
     return steps[steps.length - 1];
   };
   /** Open another page (for example a phone visiting a QR link) that can be used with step({ page }). */
-  const openPage = async ({ device: d = 'phone', auth: a = null } = {}) => {
-    const ctx = await newContext(browser, config, d, a);
+  const openPage = async ({ device: d = app?.nativeDevice ?? 'phone', auth: a = null } = {}) => {
+    if (app?.nativeDevice && d !== app.nativeDevice) throw new Error('This app uses its native display for all steps.');
+    const ctx = await newContext(browser, config, d, a, {}, app);
     extraContexts.push(ctx.context);
     const p = await ctx.context.newPage();
     p.__clearviewDevice = d;
+    observe(p);
     trace?.attach(p);
     return p;
   };
@@ -97,7 +141,7 @@ async function runFlow(browser, config, flow) {
   try {
     if (flow.startPath || flow.startUrl) await page.goto(flow.startUrl ?? app.baseUrl + flow.startPath, { waitUntil: 'domcontentloaded', timeout: config.capture.timeoutMs });
     await flow.run({
-      page, context, step, openPage, app, baseUrl: app?.baseUrl, device, sleep, auth,
+      page, context, step, openPage, app, scenario, baseUrl: app?.baseUrl, device, sleep, auth,
       click: async (patterns, label) => {
         const at = trace?.now();
         const matched = await clickText(page, patterns);
@@ -117,7 +161,7 @@ async function runFlow(browser, config, flow) {
     const recorded = await trace.finish(boundaries);
     steps.forEach((s, i) => { s.trace = recorded[i]; });
   }
-  watcher.stop();
+  for (const { watcher, detach } of watchers.values()) { watcher.stop(); detach(); }
   const video = page.video();
   for (const c of extraContexts) await c.close().catch(() => {});
   await context.close();
@@ -125,13 +169,16 @@ async function runFlow(browser, config, flow) {
   if (record && video) {
     const src = await video.path().catch(() => null);
     if (src && fs.existsSync(src)) {
-      videoFile = `flows/${id}/${id}.webm`;
+      videoFile = `${mediaDir}/${id}.webm`;
       fs.renameSync(src, path.join(config.outDir, videoFile));
     }
   }
   fs.rmSync(videoDir, { recursive: true, force: true });
   return {
-    id, name: flow.name, app: app?.name ?? null, appId: app?.id ?? null, device, description: flow.description ?? null,
+    mode: app?.fixtures ? 'fixture' : 'live',
+    ...(scenario ? { scenario, scenarioLabel: app.scenarios[scenario].label ?? scenario, scenarioVersion: scenarioVersion(base, scenario), baseId: slug(flow.name) } : {}),
+    ...(unmatched?.size ? { unmatched: [...unmatched].sort() } : {}),
+    id, name: flow.name + (scenario ? ` · ${app.scenarios[scenario].label ?? scenario}` : ''), app: app?.name ?? null, appId: app?.id ?? null, device, description: flow.description ?? null,
     auth: authProfile(config, flow.auth)?.name ?? null, steps, video: videoFile, error,
     durationSec: Math.round((Date.now() - started) / 100) / 10, capturedAt: new Date().toISOString(),
     viewport: contextOptions(config, device).viewport,

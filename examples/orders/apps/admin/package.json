@@ -1,0 +1,1 @@
+{ "name": "@orders/admin", "private": true, "type": "module", "dependencies": { "@orders/ui": "*" } }

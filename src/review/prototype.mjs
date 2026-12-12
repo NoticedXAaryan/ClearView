@@ -4,7 +4,7 @@ import { loadManifest } from '../capture/capture.mjs';
 import { rolesFor } from '../agents/tasks.mjs';
 import { readJson } from '../util/common.mjs';
 import { execFileSync } from 'node:child_process';
-import { loadReview, saveReview, saveSnapshot } from '../review/store.mjs';
+import { changeReview, loadReview, saveSnapshot } from '../review/store.mjs';
 
 export function prototype(config, action, id, choice) {
   const task = loadReview(config.review.dir).comments.find((c) => c.id === id);
@@ -27,16 +27,18 @@ export function prototype(config, action, id, choice) {
     if (outputRel.startsWith('..') || path.isAbsolute(outputRel)) throw new Error('Prototype comparison requires a project-local gallery output directory.');
     const output = path.join(dir, outputRel);
     const staged = readJson(path.join(output, 'manifest.json'), null);
-    const shot = staged?.screens?.find((s) => s.id === task.screen)?.shots?.[task.device];
+    const screen = staged?.screens?.find((s) => s.id === task.screen);
+    const shot = screen?.shots?.[task.device];
     if (!shot?.file) throw new Error('Capture this screen and device in the preview worktree first.');
-    const snapshot = saveSnapshot(output, config.outDir, shot);
+    const snapshot = saveSnapshot(output, config.outDir, shot, screen);
     if (!snapshot) throw new Error('Preview screenshot is unavailable.');
-    const data = loadReview(config.review.dir);
-    const current = data.comments.find((c) => c.id === id);
-    if (!current) throw new Error('Review task was removed.');
-    current.preview = { ...snapshot, branch };
-    current.updatedAt = new Date().toISOString();
-    saveReview(config.review.dir, data, { manifest: loadManifest(config), roles: rolesFor(config), galleryRel: path.relative(config.review.dir, config.outDir) });
+    changeReview(config.review.dir, { manifest: loadManifest(config), roles: rolesFor(config), galleryRel: path.relative(config.review.dir, config.outDir) }, (data) => {
+      const current = data.comments.find((c) => c.id === id);
+      if (!current) throw new Error('Review task was removed.');
+      current.preview = { ...snapshot, branch };
+      current.updatedAt = new Date().toISOString();
+      return current;
+    });
     return 'Preview screenshot saved. Open Compare captures on the task.';
   }
   if (action === 'inspect') {

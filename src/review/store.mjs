@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { readJson, writeJson, writeText, shortId } from '../util/common.mjs';
+import { readJson, shortId } from '../util/common.mjs';
 import { ensureTask, tasksMarkdown } from '../agents/tasks.mjs';
 
 export const reviewPaths = (dir) => ({
@@ -23,19 +23,108 @@ export const reviewPaths = (dir) => ({
   attachments: path.join(dir, 'attachments'),
 });
 
+/** Read notes. A damaged file reads as empty and is marked `unreadable`; it is never written over. */
 export function loadReview(dir) {
-  const data = readJson(reviewPaths(dir).json, null);
-  return data && Array.isArray(data.comments) ? data : { version: 1, comments: [] };
+  const file = reviewPaths(dir).json;
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return { version: 1, comments: [] }; return { version: 1, comments: [], unreadable: true }; }
+  try { const data = JSON.parse(text); if (Array.isArray(data?.comments)) return data; } catch { /* damaged */ }
+  return { version: 1, comments: [], unreadable: true };
 }
 
-export function saveReview(dir, data, meta = {}) {
+const backupFile = (dir, meta) => (meta.galleryRel ? path.resolve(dir, meta.galleryRel, 'review-backup.json') : null);
+const refuse = (message, code, status = 409, extra = {}) => Object.assign(new Error(message), { code, status, ...extra });
+const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+
+/** Hold an exclusive lock while reading, changing and publishing. Covers every process that shares this folder. */
+function withLock(dir, fn) {
+  fs.mkdirSync(dir, { recursive: true });
+  const lock = path.join(dir, '.comments.lock');
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    try { fs.writeFileSync(lock, token, { flag: 'wx' }); break; } catch (error) {
+      if (!['EEXIST', 'EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+      // A writer that crashed leaves its lock behind. Remove it only when that process is gone.
+      let held = null;
+      try { held = fs.readFileSync(lock, 'utf8'); } catch { /* released in the meantime */ }
+      const [pid, at] = (held ?? '').split(':').map(Number);
+      if (held != null && ((pid && !alive(pid)) || (!pid && Date.now() - (fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 5000) || (at && Date.now() - at > 60000))) {
+        const stale = `${lock}.${process.pid}`;
+        try { fs.renameSync(lock, stale); if (fs.readFileSync(stale, 'utf8') !== held) fs.renameSync(stale, lock); else fs.rmSync(stale, { force: true }); } catch { /* another process cleared it */ }
+        continue;
+      }
+      if (Date.now() > deadline) throw refuse('Another process is saving notes. Try again in a moment.', 'BUSY', 423);
+      wait(15 + Math.random() * 25);
+    }
+  }
+  try { return fn(); } finally { try { if (fs.readFileSync(lock, 'utf8') === token) fs.rmSync(lock, { force: true }); } catch { /* already gone */ } }
+}
+
+function publish(file, text) {
+  const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(temp, text);
+    for (let attempt = 0; ; attempt++) {
+      // Windows refuses a rename while another process has the target open for reading.
+      try { fs.renameSync(temp, file); break; } catch (error) { if (attempt > 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error; wait(10); }
+    }
+  } finally { fs.rmSync(temp, { force: true }); }
+}
+
+/** REVIEW.md and TASKS.md are copies. If writing them fails, the saved notes still stand. */
+function refreshDerived(dir, data, meta) {
   const p = reviewPaths(dir);
-  data.comments.sort((a, b) => (a.screen ?? a.flow ?? '').localeCompare(b.screen ?? b.flow ?? '') || a.createdAt.localeCompare(b.createdAt));
-  writeJson(p.json, data);
-  for (const c of data.comments) ensureTask(c, meta.roles);
-  writeText(p.md, renderMarkdown(data, meta.manifest, meta));
-  writeText(p.tasks, tasksMarkdown(data, meta));
-  return data;
+  try { publish(p.md, renderMarkdown(data, meta.manifest, meta)); publish(p.tasks, tasksMarkdown(data, meta)); } catch (error) { console.error(`Notes are saved. REVIEW.md or TASKS.md could not be updated (${error.code ?? error.message}). Run clearview review md to retry.`); }
+}
+
+/**
+ * The only way to change notes: lock, read the latest file, change it, check it, publish it, release.
+ * `fn` gets fresh data and may throw to leave the file untouched. Markdown is refreshed afterwards.
+ */
+export function changeReview(dir, meta, fn) {
+  const { data, result } = withLock(dir, () => {
+    const file = reviewPaths(dir).json;
+    const current = loadReview(dir);
+    if (current.unreadable) throw refuse('comments.json is damaged, so nothing was changed. Run clearview review recover to restore the last valid copy.', 'REVIEW_UNREADABLE', 409);
+    const value = fn(current);
+    const ids = new Set(current.comments.map((c) => c.id));
+    if (ids.size !== current.comments.length || current.comments.some((c) => typeof c.id !== 'string')) throw new Error('The change was refused because it would duplicate a note.');
+    current.comments.sort((a, b) => (a.screen ?? a.flow ?? a.target ?? '').localeCompare(b.screen ?? b.flow ?? b.target ?? '') || a.createdAt.localeCompare(b.createdAt));
+    for (const c of current.comments) ensureTask(c, meta.roles);
+    current.revision = (current.revision ?? 0) + 1;
+    const text = JSON.stringify(current, null, 2) + '\n';
+    publish(file, text);
+    const backup = backupFile(dir, meta);
+    if (backup) try { fs.mkdirSync(path.dirname(backup), { recursive: true }); publish(backup, text); } catch { /* the main file is saved */ }
+    // Still inside the lock, so two writers cannot publish Markdown out of order.
+    refreshDerived(dir, current, meta);
+    return { data: current, result: value };
+  });
+  return result ?? data;
+}
+
+/** Replace all notes. Kept for callers that already hold complete data. */
+export function saveReview(dir, data, meta = {}) {
+  if (data.unreadable) throw refuse('comments.json is damaged, so nothing was changed.', 'REVIEW_UNREADABLE');
+  return changeReview(dir, meta, (current) => { const { revision, ...rest } = data; for (const k of Object.keys(current)) if (k !== 'revision') delete current[k]; Object.assign(current, rest); return current; });
+}
+
+/** Restore the last valid local copy. The damaged file is kept beside it. */
+export function recoverReview(dir, meta = {}) {
+  const file = reviewPaths(dir).json;
+  if (!loadReview(dir).unreadable) return { recovered: false, reason: 'comments.json is readable. Nothing was changed.' };
+  const backup = backupFile(dir, meta);
+  const saved = backup && readJson(backup, null);
+  if (!Array.isArray(saved?.comments)) return { recovered: false, reason: 'No valid local copy was found. Restore comments.json from Git.' };
+  return withLock(dir, () => {
+    const kept = `comments.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    fs.copyFileSync(file, path.join(dir, kept));
+    publish(file, JSON.stringify(saved, null, 2) + '\n');
+    refreshDerived(dir, saved, meta);
+    return { recovered: true, notes: saved.comments.length, kept };
+  });
 }
 
 const clamp01 = (n) => Math.min(1, Math.max(0, Number(n) || 0));
@@ -45,12 +134,16 @@ export function validateComment(input) {
   const text = String(input.text ?? '').trim();
   if (!text) throw new Error('A comment needs text.');
   if (text.length > 10000) throw new Error('Comment text is too long (10,000 characters max).');
-  if (!input.screen && !input.flow) throw new Error('A comment needs a screen or a flow.');
+  if (!input.screen && !input.flow && !input.target) throw new Error('A comment needs a screen or a flow, or a place in the project.');
   return {
     screen: input.screen ? String(input.screen) : null,
     device: input.device ? String(input.device) : null,
     flow: input.flow ? String(input.flow) : null,
     step: input.step != null ? Number(input.step) : null,
+    ...(input.target ? { target: String(input.target).slice(0, 300) } : {}),
+    ...(Array.isArray(input.scope) && input.scope.length ? { scope: input.scope.map((x) => String(x).replaceAll('\\', '/').slice(0, 200)).filter((x) => !x.startsWith('/') && !x.includes('..')).slice(0, 20) } : {}),
+    ...(input.contract ? { contract: String(input.contract).slice(0, 300) } : {}),
+    ...(input.blockedBy ? { blockedBy: String(input.blockedBy).slice(0, 40) } : {}),
     x: input.x != null ? clamp01(input.x) : null,
     y: input.y != null ? clamp01(input.y) : null,
     text,
@@ -72,7 +165,7 @@ export function validateComment(input) {
   };
 }
 
-export function saveSnapshot(sourceRoot, outputRoot, shot) {
+export function saveSnapshot(sourceRoot, outputRoot, shot, screen) {
   if (!shot?.file) return null;
   const root = path.resolve(sourceRoot);
   const file = path.resolve(root, shot.file);
@@ -85,52 +178,117 @@ export function saveSnapshot(sourceRoot, outputRoot, shot) {
   fs.mkdirSync(path.join(outputRoot, 'baselines'), { recursive: true });
   try { fs.writeFileSync(path.join(outputRoot, baseline), bytes, { flag: 'wx' }); }
   catch (error) { if (error.code !== 'EEXIST') throw error; }
-  return { file: baseline, capturedAt: shot.capturedAt ?? null };
+  const finalUrl = shot.finalUrl && URL.canParse(shot.finalUrl) ? new URL(shot.finalUrl) : null;
+  return {
+    file: baseline, capturedAt: shot.capturedAt ?? null,
+    viewport: shot.viewport ?? null, auth: screen?.auth ?? null, mode: shot.mode ?? 'live',
+    origin: finalUrl ? createHash('sha256').update(finalUrl.origin).digest('hex') : null,
+    route: finalUrl ? createHash('sha256').update(finalUrl.pathname + finalUrl.search + finalUrl.hash).digest('hex') : null,
+    overflowPx: shot.overflowChecked && Number.isFinite(shot.overflowPx) ? shot.overflowPx : null,
+    visible: shot.visible ?? null, scale: shot.scale ?? null, scenario: shot.scenario ?? null, browser: shot.browser ?? null, checks: shot.checks ?? null,
+    blocked: shot.issues?.some((issue) => ['navigation', 'auth'].includes(issue.kind)) ?? false,
+  };
 }
 
 export function addComment(dir, input, meta = {}) {
-  const data = loadReview(dir);
   const now = new Date().toISOString();
   const comment = ensureTask({ id: shortId('c'), ...validateComment(input), status: 'open', createdAt: now, updatedAt: now, attachments: [], replies: [] }, meta.roles);
-  const shot = meta.manifest?.screens?.find((s) => s.id === comment.screen)?.shots?.[comment.device];
+  const screen = meta.manifest?.screens?.find((s) => s.id === comment.screen);
+  const shot = screen?.shots?.[comment.device];
   const gallery = meta.galleryRel && path.resolve(dir, meta.galleryRel);
-  const baseline = gallery && saveSnapshot(gallery, gallery, shot);
+  const baseline = gallery && saveSnapshot(gallery, gallery, shot, screen);
   if (baseline) comment.baseline = baseline;
-  data.comments.push(comment);
-  saveReview(dir, data, meta);
-  return comment;
+  return changeReview(dir, meta, (data) => {
+    if (comment.blockedBy && !data.comments.some((c) => c.id === comment.blockedBy)) throw new Error(`No task ${comment.blockedBy} to wait for.`);
+    data.comments.push(comment);
+    return comment;
+  });
 }
 
-export function updateComment(dir, id, patch, meta = {}) {
-  const data = loadReview(dir);
+/** Actions, table columns and headings that were visible before and are gone now. */
+export function lostContent(before, after) {
+  if (!before || !after) return [];
+  return [['actions', 'action'], ['columns', 'column'], ['headings', 'heading']].flatMap(([key, type]) => (before[key] ?? []).filter((name) => !(after[key] ?? []).includes(name)).map((name) => ({ type, name }))).slice(0, 30);
+}
+
+export const recordAttempt = (dir, id, candidate, source, expected, meta) => changeReview(dir, meta, (data) => {
+  const task = data.comments.find((c) => c.id === id);
+  if (task?.state !== 'review' || (task.attempts?.at(-1)?.id ?? null) !== expected) {
+    throw Object.assign(new Error('The review has changed. Refresh this task and try again.'), { status: 409 });
+  }
+  if (!candidate?.file || candidate.blocked) throw new Error('Capture unavailable or sign-in failed. Check the app and retry.');
+  const before = task.baseline;
+  let comparison = 'Human review';
+  if (!before?.route || !candidate.route) comparison = 'Original capture details unavailable';
+  else if (before.route !== candidate.route || (source === 'recapture' && before.origin !== candidate.origin) || before.auth !== candidate.auth || before.mode !== candidate.mode) comparison = 'Page, sign-in profile or test mode differs';
+  else if ((before.scenario ?? null) !== (candidate.scenario ?? null)) comparison = 'Sample state differs';
+  else if (!before.viewport || before.viewport.width !== candidate.viewport?.width || before.viewport.height !== candidate.viewport?.height) comparison = 'Viewport differs';
+  else if (!before.blocked && Number.isFinite(before.overflowPx) && Number.isFinite(candidate.overflowPx)) {
+    comparison = `Page overflow: ${before.overflowPx}px → ${candidate.overflowPx}px`;
+  }
+  const lost = lostContent(before?.visible, candidate.visible);
+  (task.attempts ??= []).push({
+    id: shortId('check'), at: new Date().toISOString(), source, candidate, comparison, ...(lost.length ? { lost } : {}),
+    request: task.text, acceptance: task.acceptance ?? null,
+  });
+  task.updatedAt = task.attempts.at(-1).at;
+  return task;
+});
+
+export const updateComment = (dir, id, patch, meta = {}) => changeReview(dir, meta, (data) => {
   const c = data.comments.find((x) => x.id === id);
   if (!c) throw new Error(`No comment ${id}`);
+  if (patch.expected != null && patch.expected !== c.updatedAt) throw refuse('This note changed while it was open. Refresh it and try again.', 'STALE');
+  if (patch.attempt) {
+    const attempt = c.attempts?.at(-1);
+    if (c.state !== 'review' || attempt?.id !== patch.attempt || attempt.decision) {
+      throw Object.assign(new Error('This check is no longer pending. Refresh the task before deciding.'), { status: 409 });
+    }
+    if (!['open', 'resolved'].includes(patch.status)) throw new Error('Choose a review decision.');
+    const gallery = meta.galleryRel && path.resolve(dir, meta.galleryRel);
+    if (!gallery || !fs.existsSync(path.join(gallery, attempt.candidate.file))) throw new Error('The checked image is unavailable. Check the fix again.');
+    const baselinePresent = c.baseline?.file && fs.existsSync(path.join(gallery, c.baseline.file));
+    if (patch.status === 'resolved' && (!baselinePresent || !attempt.comparison.startsWith('Page overflow:') || attempt.lost?.length) && !String(patch.reply ?? '').trim()) throw new Error('Describe how you manually checked the result.');
+    if (attempt.request !== c.text || attempt.acceptance !== (c.acceptance ?? null)) throw new Error('The request has changed. Check the fix again.');
+    attempt.decision = { result: patch.status === 'resolved' ? 'Accepted' : 'Changes requested', at: new Date().toISOString(), reason: String(patch.reply ?? '').slice(0, 2000) };
+  }
   if (patch.status) {
     if (!['open', 'resolved'].includes(patch.status)) throw new Error('status must be open or resolved');
     c.status = patch.status;
   }
-  if (patch.text != null) c.text = validateComment({ ...c, text: patch.text }).text;
+  if (patch.text != null) {
+    const text = validateComment({ ...c, text: patch.text }).text;
+    const acceptance = typeof patch.acceptance === 'string' ? patch.acceptance.trim().slice(0, 2000) : c.acceptance;
+    if (text !== c.text || (acceptance || '') !== (c.acceptance || '')) {
+      c.text = text;
+      if (acceptance) c.acceptance = acceptance;
+      else delete c.acceptance;
+      if (c.state === 'review' || c.state === 'done') { c.state = 'todo'; c.status = 'open'; delete c.claim; delete c.claimedBy; }
+      c.log ??= [];
+      c.log.push({ by: patch.author ?? 'reviewer', at: new Date().toISOString(), text: 'updated the request' });
+    }
+  }
   if (patch.links) c.links = cleanLinks(patch.links);
   if (patch.x != null) c.x = clamp01(patch.x);
   if (patch.y != null) c.y = clamp01(patch.y);
   if (patch.kind) c.kind = validateComment({ ...c, kind: patch.kind }).kind ?? c.kind;
   if (patch.owner) c.owner = String(patch.owner).toLowerCase().slice(0, 30);
-  if (patch.status === 'resolved') c.state = 'done';
-  if (patch.status === 'open' && ['done', 'review'].includes(c.state)) { c.state = 'todo'; delete c.generatedAsset; }
-  if (patch.reply) c.replies.push({ author: patch.author ?? null, text: String(patch.reply).slice(0, 10000), at: new Date().toISOString() });
+  if (patch.status === 'resolved') { c.state = 'done'; delete c.claim; }
+  if (patch.status === 'open' && ['done', 'review'].includes(c.state)) { c.state = 'todo'; delete c.generatedAsset; delete c.claim; delete c.claimedBy; }
+  if (patch.reply) (c.replies ??= []).push({ author: patch.author ?? null, text: String(patch.reply).slice(0, 10000), at: new Date().toISOString() });
   c.updatedAt = new Date().toISOString();
-  saveReview(dir, data, meta);
   return c;
-}
+});
 
 export function deleteComment(dir, id, meta = {}) {
-  const data = loadReview(dir);
-  const c = data.comments.find((x) => x.id === id);
-  if (!c) throw new Error(`No comment ${id}`);
-  data.comments = data.comments.filter((x) => x.id !== id);
-  for (const a of c.attachments ?? []) fs.rmSync(path.join(dir, a), { force: true });
-  saveReview(dir, data, meta);
-  return c;
+  const removed = changeReview(dir, meta, (data) => {
+    const c = data.comments.find((x) => x.id === id);
+    if (!c) throw new Error(`No comment ${id}`);
+    data.comments = data.comments.filter((x) => x.id !== id);
+    return c;
+  });
+  for (const a of removed.attachments ?? []) fs.rmSync(path.join(dir, a), { force: true });
+  return removed;
 }
 
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -141,21 +299,20 @@ export function addAttachment(dir, id, bytes, contentType, meta = {}) {
   const ext = IMAGE_TYPES[String(contentType).split(';')[0].trim().toLowerCase()];
   if (!ext) throw new Error('Attachments must be PNG, JPEG, WebP or GIF images.');
   if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Error('Attachment is larger than 8 MB.');
-  const data = loadReview(dir);
-  const c = data.comments.find((x) => x.id === id);
-  if (!c) throw new Error(`No comment ${id}`);
-  const rel = `attachments/${id}-${(c.attachments?.length ?? 0) + 1}.${ext}`;
-  fs.mkdirSync(path.join(dir, 'attachments'), { recursive: true });
-  fs.writeFileSync(path.join(dir, rel), bytes);
-  c.attachments = [...(c.attachments ?? []), rel];
-  c.updatedAt = new Date().toISOString();
-  saveReview(dir, data, meta);
-  return c;
+  return changeReview(dir, meta, (data) => {
+    const c = data.comments.find((x) => x.id === id);
+    if (!c) throw new Error(`No comment ${id}`);
+    const rel = `attachments/${id}-${(c.attachments?.length ?? 0) + 1}.${ext}`;
+    fs.mkdirSync(path.join(dir, 'attachments'), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), bytes);
+    c.attachments = [...(c.attachments ?? []), rel];
+    c.updatedAt = new Date().toISOString();
+    return c;
+  });
 }
 
 /** Merge comments exported from a browser (localStorage fallback) into the file. New ids only. */
-export function importComments(dir, incoming, meta = {}) {
-  const data = loadReview(dir);
+export const importComments = (dir, incoming, meta = {}) => changeReview(dir, meta, (data) => {
   const known = new Set(data.comments.map((c) => c.id));
   let added = 0;
   for (const c of incoming.comments ?? incoming) {
@@ -164,9 +321,8 @@ export function importComments(dir, incoming, meta = {}) {
     data.comments.push({ id: c.id ?? shortId('c'), ...clean, status: c.status === 'resolved' ? 'resolved' : 'open', createdAt: c.createdAt ?? new Date().toISOString(), updatedAt: new Date().toISOString(), attachments: [], replies: Array.isArray(c.replies) ? c.replies : [] });
     added++;
   }
-  saveReview(dir, data, meta);
   return added;
-}
+});
 
 function where(c, manifest) {
   if (c.flow) {
@@ -174,6 +330,7 @@ function where(c, manifest) {
     const step = flow?.steps?.find((s) => s.n === c.step);
     return { title: `Flow · ${flow?.name ?? c.flow}${step ? ` · step ${step.n} ${step.name}` : ''}`, shot: step?.file ?? c.context?.shot, url: step?.url ?? c.context?.url };
   }
+  if (c.target && !c.screen) return { title: `Project · ${c.target.replace(/^\w+:/, '')}`, shot: null, url: null };
   const screen = manifest?.screens?.find((s) => s.id === c.screen);
   return {
     title: `${screen?.app ?? c.context?.app ?? c.screen?.split('/')[0]} · ${screen?.name ?? c.context?.name ?? c.screen}`,

@@ -2,6 +2,27 @@
 
 All notable changes to Clear View. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org).
 
+## Unreleased
+
+- Added `clearview scan` and `clearview project`: a local source index that answers who uses a file, what an edit can break, which test to run and how a page reaches its data. It needs no config, browser or running app.
+- Rebuilt the gallery navigation as Home, Explore, Screens, Journeys, Changes, Documents and Settings, with search on every page. Old links still work. The Overview is now Home, the Agent board is Changes, and Project map is Explore.
+- Added an evidence path from a recorded step to the handler and table, OpenAPI response checks, correlated trace import and a comparison with the last working run.
+- Added named sample states for fixture apps and a state-by-device matrix.
+- Added image comparison with synchronized scrolling, a slider, changed pixels and ignored areas. Reviews list actions, columns and headings that disappeared.
+- Added grouped findings, expected findings with a reason, imported JUnit, coverage and contract results, app runbooks and local guides with stale-reference warnings.
+- Added task claims with expiry, renewal and safe retries. All note writers now take turns, so simultaneous changes are kept. A damaged `comments.json` is never overwritten and can be restored with `clearview review recover`.
+- Added `clearview_project`, `clearview_rescan` and `clearview_claim` to the MCP server.
+- Changed setup: apps that share a name get distinct IDs, shared ports are reported instead of renumbered, Vue and Vite apps are no longer labelled React Router, and no app is invented when none is found. `setup --preview` writes nothing.
+- Changed the infrastructure map: a database driver is shown as a driver, not as reads and writes.
+- Added `@babel/parser` (MIT) to read source structure.
+- Rebuilt the gallery around testing paths, an evidence preview and sliding panels for review and navigation.
+- Added fixture-based journeys, native viewports, per-step expectations, API response checks and browser resource measurements.
+- Added suggested paths from captured links, step-by-step journey inspection and playback from 0.1× to 4×.
+- Added automated accessibility rule totals, AI search readiness signals, asset review and timestamped exceptions.
+- Added editable review requests and MCP subscriptions for connected sessions that support task update notifications.
+- Added **Check the fix** to capture and retain the exact candidate reviewed, compare measured page overflow and save the reviewer's decision.
+- Added resident memory readings to the local process snapshot.
+
 ## [0.2.1] - 2026-11-28
 
 - Resolve Windows short directory names and filesystem aliases before comparing prototype screenshots with the original gallery.

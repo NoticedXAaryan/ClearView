@@ -83,7 +83,7 @@ function siteSecurity(manifest) {
   const byApp = new Map();
   for (const s of manifest.screens) {
     for (const shot of Object.values(s.shots)) {
-      if (!shot.headers || byApp.has(s.appId)) continue;
+      if (shot.mode === 'fixture' || !shot.headers || byApp.has(s.appId)) continue;
       byApp.set(s.appId, { app: s.app, url: s.url, headers: shot.headers });
     }
   }
@@ -111,12 +111,13 @@ function siteSecurity(manifest) {
 
 async function brokenLinks(manifest, { limit = 300 } = {}) {
   const known = new Map();
-  for (const s of manifest.screens) for (const shot of Object.values(s.shots)) if (shot.status) known.set(new URL(s.url).origin + (s.path ?? ''), shot.status);
+  for (const s of manifest.screens) for (const shot of Object.values(s.shots)) if (shot.status && shot.mode !== 'fixture') known.set(new URL(s.url).origin + (s.path ?? ''), shot.status);
   const targets = new Map();
   for (const s of manifest.screens) {
     const origin = new URL(s.url).origin;
     const self = new URL(s.url).pathname.replace(/\/$/, '');
     for (const shot of Object.values(s.shots)) for (const l of shot.links ?? []) {
+      if (shot.mode === 'fixture') continue;
       // A page's link to its own address (e.g. a not-found page's logo or canonical link) says nothing new.
       if (l.split(/[?#]/)[0].replace(/\/$/, '') === self) continue;
       const u = origin + l;

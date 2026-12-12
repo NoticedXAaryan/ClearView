@@ -4,7 +4,7 @@ import { inspectCrawlerPolicy } from './analyze/crawler-policy.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig, findConfig } from './config.mjs';
+import { inventoryConfig, loadConfig, findConfig } from './config.mjs';
 import { planAll, capture, loadManifest } from './capture/capture.mjs';
 import { watchSource } from './capture/watch.mjs';
 import { attachMobileScreen } from './capture/android.mjs';
@@ -18,14 +18,16 @@ import { serve } from './review/server.mjs';
 import { buildMap } from './map/index.mjs';
 import { computeCoverage, coverageMarkdown } from './coverage.mjs';
 import { exportImages, exportPdf, exportOpenDesign } from './export/index.mjs';
-import { loadReview, addComment, updateComment, importComments, saveReview } from './review/store.mjs';
-import { listTasks, nextTask, startTask, completeTask, reopenTask, approveTask, assignTask, taskBrief, rolesFor, updateAgentRouting } from './agents/tasks.mjs';
+import { loadReview, addComment, updateComment, importComments, changeReview, recoverReview } from './review/store.mjs';
+import { claimNext, listTasks, startTask, updateClaim, completeTask, reopenTask, approveTask, assignTask, taskBrief, rolesFor, updateAgentRouting } from './agents/tasks.mjs';
 import { CONNECTORS, connectionSnippet, setupConnection, LAZYWEB_MCP, REFERENCE_SOURCES, RESEARCH_GUIDANCE } from './agents/integrations.mjs';
 import { DEVICE_PRESETS, forCaptureDevice } from './capture/presets.mjs';
 import { runMcp } from './agents/mcp.mjs';
 import { audit, plainSummary } from './analyze/audit.mjs';
 import { stress } from './analyze/stress.mjs';
-import { setup, writeAgentDocs } from './setup.mjs';
+import { previewSetup, setup, writeAgentDocs } from './setup.mjs';
+import { projectCommand, scanCommand } from './project/cli.mjs';
+import { openProject } from './project/index.mjs';
 import { pluginCommand, runHook } from './plugins.mjs';
 import { explain } from './explain.mjs';
 import { readJson, toPosix } from './util/common.mjs';
@@ -40,10 +42,16 @@ Start here
   clearview up              capture + flows + map + audit + build, then open the gallery
   clearview explain         plain-language summary of how the product is doing
 
+Understand the code (no config, browser or running app needed)
+  scan [--root <dir>]       index files, packages, apps and connections  (--json, --fresh)
+  project <question>        ask about the index: summary, find, explain, impact, path, changes, why, runbook, docs, tests
+                            run  clearview project help  for every question and its options
+  setup --preview           show detected apps and the config that would be written
+
 Look
-  capture                   screenshot every page on every device, with checks
+  capture [--scenario <name>|all]  screenshot every page on every device, with checks
   watch <file> --screen <id> --device <name>  refresh one capture when a source file changes
-  flows                     record scripted journeys (step screenshots + video)
+  flows [--check] [--scenario <name>]  record journeys; --check exits nonzero for unmet or unavailable expectations
   trace "<journey>"          inspect recorded actions and request timing
   settings [--only <name>]  list project setting names and locations
   map                       database diagrams and an infrastructure map
@@ -67,13 +75,15 @@ Work with AI agents
   tasks brief <id>          print one brief
   tasks done <id> --agent <a> [--note ".."] [--output file]   hand work back
   tasks approve|reopen|assign <id> [--to codex]
+  tasks add --target <file|id> --text ".." [--scope a,b] [--after <task>]   create a task without a screenshot
+  tasks renew|release <id> --agent <a>   keep or give back a claim
   mcp                       run the MCP server for Claude Code, Codex and other MCP clients
   connect <client>          print setup for codex, claude, antigravity, cursor, mcp or lazyweb
   agents list               list the registered agents and default task owners
   agents add <id> "<name>"  register a task owner [--note "<strengths>"]
   agents route <type> --to <id>  change the recommended owner
   references "<query>"      print design source links and a research brief
-  review list|add|reply|resolve|reopen|import|md
+  review list|add|reply|resolve|reopen|import|md|recover
 
 Share
   export images|pdf|open-design   copy screenshots, print a PDF, or send to Open Design
@@ -92,6 +102,9 @@ function opts(argv) {
       link: { type: 'string', multiple: true }, output: { type: 'string', multiple: true }, agent: { type: 'string' }, state: { type: 'string' }, to: { type: 'string' },
       help: { type: 'boolean', short: 'h' }, out: { type: 'string' }, agents: { type: 'boolean' }, force: { type: 'boolean' }, 'no-serve': { type: 'boolean' },
       'no-deps': { type: 'boolean' }, concurrency: { type: 'string' }, seconds: { type: 'string' }, 'allow-remote': { type: 'boolean' }, final: { type: 'boolean' },
+      root: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
+      scope: { type: 'string' }, since: { type: 'string' }, changed: { type: 'boolean' }, task: { type: 'string' }, step: { type: 'string' }, check: { type: 'boolean' }, patch: { type: 'boolean' }, url: { type: 'string' }, remove: { type: 'boolean' },
+      target: { type: 'string' }, after: { type: 'string' }, contract: { type: 'string' }, acceptance: { type: 'string' }, claim: { type: 'string' }, request: { type: 'string' }, minutes: { type: 'string' }, scenario: { type: 'string' }, markdown: { type: 'boolean' }, stdin: { type: 'boolean' },
     },
   });
 }
@@ -134,7 +147,10 @@ export async function main(argv = process.argv.slice(2)) {
     if (o.json) console.log(JSON.stringify(snapshot, null, 2));
     else {
       console.log(`${snapshot.processes.length} processes observed at ${snapshot.sampledAt}`);
-      for (const row of snapshot.processes) console.log(`${'  '.repeat(row.depth)}${row.name} (PID ${row.pid})`);
+      for (const row of snapshot.processes) {
+        const memory = Number.isFinite(row.residentBytes) ? `${(row.residentBytes / 1024 ** 2).toFixed(1)} MiB resident` : 'memory unavailable';
+        console.log(`${'  '.repeat(row.depth)}${row.name} (PID ${row.pid}) · ${memory}`);
+      }
     }
     return 0;
   }
@@ -158,20 +174,38 @@ export async function main(argv = process.argv.slice(2)) {
     }
     return 0;
   }
+  if (cmd === 'scan' || cmd === 'project') {
+    // Reading a project never runs its config. A config is used only when it is named or sits in the current folder.
+    const config = o.root && !o.config ? null : o.config || findConfig() ? await loadConfig(o.config) : null;
+    return cmd === 'scan' ? scanCommand(config, o) : projectCommand(config, sub, rest, o);
+  }
+  if (cmd === 'setup' && (o.preview || o['dry-run'])) {
+    const p = previewSetup(path.resolve(o.root ?? process.cwd()), { apps: o.app?.split(',') });
+    if (o.json) { console.log(JSON.stringify(p, null, 2)); return 0; }
+    console.log(p.apps.length ? 'Apps found:' : 'No web app was found. Run clearview scan to browse the project.');
+    for (const a of p.apps) console.log(`  ${a.id.padEnd(16)} ${a.dir.padEnd(24)} ${a.ui ?? 'web'} · ${a.router ?? 'router unknown'} · ${a.port ? `port ${a.port} ${a.conflict.length ? `also claimed by ${a.conflict.join(', ')}. Check the address.` : a.portBasis === 'declared' ? 'declared' : 'framework default. Check the address.'}` : 'no port declared'}`);
+    for (const t of p.others) console.log(`  ${'—'.padEnd(16)} ${t.dir.padEnd(24)} ${t.framework ?? ''} ${t.kind} (not captured)`);
+    for (const d of p.diagnostics) console.log(`  ! ${d.path}: ${d.message}`);
+    console.log(p.existing ? `\n${p.note}\n\n${p.fragment}` : `\nWould write ${p.writes.join(' and ')}:\n\n${p.config}`);
+    return 0;
+  }
   if (cmd === 'setup' || cmd === 'init' || (!cmd && !o.config && !findConfig())) {
     if (o.connect && !['codex', 'claude', 'cursor'].includes(o.connect)) throw new Error('Choose codex, claude or cursor with --connect.');
     if (o.agent && !CONNECTORS.some((c) => c.id === o.agent)) throw new Error('Choose a supported MCP client with --agent.');
-    const r = setup(process.cwd(), { agents: o.agents, force: o.force });
-    console.log(r.created ? `Wrote ${path.basename(r.file)} with ${r.apps.length} app(s): ${r.apps.map((a) => `${a.name} (:${a.port})`).join(', ') || 'none found, edit the file'}.` : `${path.basename(r.file)} already exists (use --force to rewrite).`);
+    const r = setup(process.cwd(), { agents: o.agents, force: o.force, apps: o.app?.split(',') });
+    console.log(r.created ? `Wrote ${path.basename(r.file)} with ${r.apps.length} app(s): ${r.apps.map((a) => `${a.name} (${a.port ? ':' + a.port : 'no port declared'})`).join(', ') || 'no web app found'}.` : `${path.basename(r.file)} already exists (use --force to rewrite).`);
+    for (const a of r.apps) if (a.conflict.length) console.log(`Port ${a.port} is claimed by ${a.name} and ${a.conflict.join(', ')}. Check the address in the config.`);
     if (r.dbs.length) console.log(`Found database schemas: ${r.dbs.map((d) => d.file ?? d.dir).join(', ')}`);
     if (r.ignored.length) console.log(`Added to .gitignore: ${r.ignored.join(', ')}`);
     if (o.connect) console.log(setupConnection(o.connect, r.file));
     if (o.agent) console.log(connectionSnippet(o.agent, r.file));
     if (r.docs.length) console.log(`Added Clear View notes for agents to ${r.docs.join(' and ')}.`);
-    console.log('\nNext: start your app, then run  clearview up');
+    console.log(r.apps.length || !r.created ? '\nNext: start your app, then run  clearview up\nTo browse the code first, run  clearview serve' : '\nNext: run  clearview serve  to browse files, packages and connections.');
     return 0;
   }
-  const config = await loadConfig(o.config);
+  // The gallery and the MCP server are useful before setup: they can show the inventory of any folder.
+  const bare = ['serve', 'mcp', 'build'].includes(cmd) && !o.config && (o.root || !findConfig());
+  const config = bare ? inventoryConfig(path.resolve(o.root ?? process.cwd())) : await loadConfig(o.config);
   switch (cmd ?? 'up') {
     case 'connect': {
       const client = CONNECTORS.find(({ id }) => id === (sub ?? 'mcp'));
@@ -242,7 +276,16 @@ export async function main(argv = process.argv.slice(2)) {
       return 0;
     }
     case 'capture': { const stop = await startWebServers(config); const r = await capture(config, o).finally(stop); await runHook(config, 'afterCapture', { manifest: r.manifest }); console.log(`\nCaptured ${r.count} shots.`); buildGallery(config); return 0; }
-    case 'flows': { const stop = await startWebServers(config); await runFlows(config, { only: o.flow }).finally(stop); buildGallery(config); return 0; }
+    case 'flows': {
+      const stop = await startWebServers(config);
+      const result = await runFlows(config, { only: o.flow, scenario: o.scenario }).finally(stop);
+      buildGallery(config);
+      if (o.check && (!result.count || result.failed)) {
+        console.error(result.count ? `${result.failed} journey(s) did not complete all checks. Open Journeys to inspect the failing step.` : 'No matching journeys to check.');
+        return 1;
+      }
+      return 0;
+    }
     case 'trace': {
       const result = journeyTrace(config, [sub, ...rest].filter(Boolean).join(' '));
       if (!result) { console.error('Choose a recorded journey by name.'); return 2; }
@@ -344,19 +387,20 @@ function tasksCmd(config, sub, rest, o) {
     }
     case 'next': {
       if (!o.agent) { console.error('Pass --agent followed by an agent ID.'); return 2; }
-      const t = nextTask(dir, o.agent, m);
+      const t = claimNext(dir, o.agent, m, { minutes: o.minutes, request: o.request, snapshot: openProject(config).snapshot()?.snapshot });
       if (!t) { console.log(`Nothing waiting for ${o.agent}.`); return 0; }
-      startTask(dir, t.id, o.agent, m);
       console.log(taskBrief(t, { config, manifest: m.manifest, index }));
       return 0;
     }
     case 'brief': { const t = loadReview(dir).comments.find((c) => c.id === id); if (!t) { console.error(`No task ${id}`); return 1; } console.log(taskBrief(t, { config, manifest: m.manifest, index })); return 0; }
-    case 'start': { const t = startTask(dir, id, o.agent ?? 'agent', m); console.log(`${t.id} → doing`); return 0; }
-    case 'done': { const t = completeTask(dir, id, { agent: o.agent, note: o.note, outputs: o.output ?? [], final: o.final }, m); console.log(`${t.id} → ${t.state}`); return 0; }
+    case 'start': { const t = startTask(dir, id, o.agent ?? 'agent', m, { minutes: o.minutes, request: o.request, snapshot: openProject(config).snapshot()?.snapshot }); console.log(`${t.id} → doing${t.claim ? ` (claim ${t.claim.id}, until ${t.claim.expiresAt})` : ''}`); return 0; }
+    case 'renew': case 'release': { const t = updateClaim(dir, id, sub, { agent: o.agent, claim: o.claim, minutes: o.minutes, note: o.note }, m); console.log(`${t.id} → ${sub === 'renew' ? `held until ${t.claim.expiresAt}` : 'to do'}`); return 0; }
+    case 'add': { const t = addComment(dir, { target: o.target, screen: o.screen, text: o.text, acceptance: o.acceptance, owner: o.agent ?? o.to, scope: o.scope?.split(','), contract: o.contract, blockedBy: o.after, author: o.author ?? config.review.author }, m); console.log(`Added ${t.id} (${t.kind} → ${t.owner})`); return 0; }
+    case 'done': { const t = completeTask(dir, id, { agent: o.agent, note: o.note, outputs: o.output ?? [], final: o.final, claim: o.claim, request: o.request, snapshot: openProject(config).snapshot()?.snapshot, handoff: o.stdin ? JSON.parse(fs.readFileSync(0, 'utf8')) : null }, m); console.log(`${t.id} → ${t.state}`); return 0; }
     case 'approve': { const t = approveTask(dir, id, { by: o.author }, m); console.log(`${t.id} → ${t.state}`); return 0; }
     case 'reopen': { const t = reopenTask(dir, id, { by: o.author, note: o.note }, m); console.log(`${t.id} → ${t.state}`); return 0; }
     case 'assign': { const t = assignTask(dir, id, o.to ?? o.agent, m); console.log(`${t.id} → ${t.owner}`); return 0; }
-    default: console.error('tasks needs list, next, brief, start, done, approve, reopen or assign'); return 2;
+    default: console.error('tasks needs list, next, brief, add, start, renew, release, done, approve, reopen or assign'); return 2;
   }
 }
 
@@ -381,18 +425,21 @@ function reviewCmd(config, sub, rest, o) {
     case 'resolve': case 'reopen': { const c = updateComment(dir, rest[0], { status: sub === 'resolve' ? 'resolved' : 'open', reply: o.note, author: o.author ?? config.review.author ?? 'agent' }, m); console.log(`${c.id} → ${c.status}`); return 0; }
     case 'reply': { const c = updateComment(dir, rest[0], { reply: o.text, author: o.author ?? o.agent ?? config.review.author }, m); console.log(`Replied on ${c.id}`); return 0; }
     case 'import': { const n = importComments(dir, JSON.parse(fs.readFileSync(rest[0], 'utf8')), m); console.log(`Imported ${n} new notes into ${dir}`); return 0; }
-    case 'md': { saveReview(dir, loadReview(dir), m); console.log(`Wrote ${path.join(dir, 'REVIEW.md')} and TASKS.md`); return 0; }
-    default: console.error('review needs list, add, reply, resolve, reopen, import or md'); return 2;
+    case 'recover': { const r = recoverReview(dir, m); console.log(r.recovered ? `Restored ${r.notes} notes. The damaged file is kept as ${r.kept}.` : r.reason); return r.recovered ? 0 : 1; }
+    case 'md': { changeReview(dir, m, (data) => data); console.log(`Wrote ${path.join(dir, 'REVIEW.md')} and TASKS.md`); return 0; }
+    default: console.error('review needs list, add, reply, resolve, reopen, import, md or recover'); return 2;
   }
 }
 
 async function doctor(config) {
   let ok = true;
+  if (!config.apps.length) console.log('No app is configured, so there is no address to check. Run clearview project runbook to see what this project needs.');
   const line = (good, msg) => { if (!good) ok = false; console.log(`${good ? '✓' : '✗'} ${msg}`); };
   line(true, `config ${config.file} — ${config.apps.length} apps, ${config.flows.length} flows`);
   try { const { launch } = await import('./capture/browser.mjs'); const b = await launch(config); line(true, `browser ${b.version()}`); await b.close(); }
   catch (e) { line(false, `browser: ${e.message.split('\n')[0]} — run: npx playwright install chromium`); }
   for (const app of config.apps) {
+    if (app.fixtures) { line(true, `${app.name}: ${app.fixtures.length} fixture responses configured`); continue; }
     try { const r = await fetch(app.baseUrl, { redirect: 'manual', signal: AbortSignal.timeout(8000) }); line(true, `${app.name}: ${app.baseUrl} answers ${r.status}`); }
     catch (e) { line(false, `${app.name}: ${app.baseUrl} is not running (${e.cause?.code ?? e.message}). Start it first.`); }
   }

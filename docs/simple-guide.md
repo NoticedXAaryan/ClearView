@@ -4,19 +4,19 @@ This guide is for anyone: founders, designers, project managers, clients. You do
 
 ## What it is
 
-Clear View is like a photographer and an inspector for your website or app. It visits every page, takes a picture of each one the way it looks on a computer and on a phone, and checks for problems. Then it shows you everything in one place, where you can point at things and say what you want changed. AI assistants pick up your notes and do the work.
+Clear View takes pictures of the pages you set up, checks for problems and lets you point to what needs changing. You can give a note to a teammate or a connected coding assistant. When a fix comes back, you decide whether it solves the problem.
 
 ## What you will see
 
-Start at **Overview** to see what needs attention. Use the workspace menu to get to the next step.
+Start at **Home** to see what needs attention. Use the workspace menu to get to the next step.
 
 - **Screens** — a searchable library of page pictures. Open a screen, choose a device and check **Compare** to look at two layouts side by side. **Checks** explains issues in everyday language.
 - **Journeys** — short recordings of someone using the product step by step, like signing up. You can watch the video and see each step as a picture.
 - **Health** — a score out of 100 and a short summary in everyday language: what works, what is slow, what does not fit on phones, and anything risky.
-- **Project map** — drawings of how the pages connect, and how the system behind the product is put together.
-- **Agent board** — every note you have left, and who is working on it.
+- **Explore** — what the project is made of, what uses what, and drawings of how the pages connect, and how the system behind the product is put together.
+- **Changes** — every note you have left, and who is working on it.
 - **References** — search for examples of a design change and ask an agent to find patterns worth trying.
-- **Integrations** — choose who should handle each kind of change and get help connecting an agent.
+- **Settings** — choose who should handle each kind of change and get help connecting an agent.
 
 ## Leaving a note
 
@@ -32,7 +32,7 @@ That is it. You never have to fill in forms or choose priorities.
 
 - **Codex** (an AI assistant) makes pictures, icons, illustrations and animations.
 - **Claude Code** (another AI assistant) changes the product itself: layout, colours, text and behaviour, and puts Codex's pictures in place.
-- **You** check the result. Finished work shows up under **Agent board → Ready to check** with a fresh picture. Press **Looks good**, or **Not yet** and say what still needs to change.
+- **You** check the result. Finished work shows up under **Changes → Ready to check** with a fresh picture. Press **Looks good**, or **Not yet** and say what still needs to change.
 
 ## Words you may see
 
