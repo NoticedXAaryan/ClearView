@@ -30,7 +30,7 @@ Context: the npm name `clearview` was published and unpublished by someone else,
 Context: the product must be usable by people with no technical background. Decision: the gallery starts in Simple mode (plain explanations, technical detail hidden); one switch reveals detail. Consequences: every finding needs plain text in `src/explain.mjs`.
 
 ## 010 — Private examples stay out of the public repo (2026-11-28)
-Context: the PicoBooth configuration reveals a private product's routes, domains and server layout. Decision: `examples/picobooth/` is git-ignored; public examples must be self-contained (`examples/basic`). Consequences: the PicoBooth proof run lives on the owner's machine only.
+Context: a client project's configuration reveals a private product's routes, domains and server layout. Decision: every example except `examples/basic/` is git-ignored; public examples must be self-contained (`examples/basic`). Consequences: the client project's proof run lives on the owner's machine only.
 
 ## 011 — Capture-first gallery (2026-11-28)
 
