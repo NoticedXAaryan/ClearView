@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { slug } from './util/common.mjs';
+import { observeOptions } from './capture/observe/recorder.mjs';
 import { checkFixtures, checkScenarios } from './capture/simulation.mjs';
 
 export const CONFIG_NAMES = ['clearview.config.mjs', 'clearview.config.js', 'clearview.config.json'];
@@ -68,6 +69,7 @@ export function normalizeConfig(config, baseDir = process.cwd(), file = null) {
     if (!app.name) throw new Error(`apps[${i}] needs a name.`);
     if (!app.baseUrl) throw new Error(`apps[${i}] (${app.name}) needs a baseUrl.`);
     if (app.fixtures != null) checkFixtures(app.fixtures);
+    if (app.observe != null) observeOptions(app.observe);
     if (app.scenarios != null) checkScenarios(app.scenarios, app);
     if (app.nativeDevice && !Object.hasOwn(devices, app.nativeDevice)) throw new Error(`Unknown native device for ${app.name}: ${app.nativeDevice}`);
     return {
@@ -84,6 +86,7 @@ export function normalizeConfig(config, baseDir = process.cwd(), file = null) {
   const ids = new Set();
   for (const app of apps) { if (ids.has(app.id)) throw new Error(`Duplicate app id "${app.id}".`); ids.add(app.id); }
   if (apps.some((app) => app.fixtures) && config.flows?.some((flow) => !flow.app)) throw new Error('Choose an app for each journey when using fixtures.');
+  for (const flow of config.flows ?? []) observeOptions(flow.observe);
   const flowIds = (config.flows ?? []).map((flow) => slug(flow.name));
   if (new Set(flowIds).size !== flowIds.length) throw new Error('Journey names must produce unique IDs. Rename a duplicate journey.');
   return {

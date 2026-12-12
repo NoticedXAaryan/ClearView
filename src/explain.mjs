@@ -21,6 +21,7 @@ export const EXPLAIN = {
   dependency: { title: 'Outdated building block', plain: 'A third-party package the project uses has a known security problem.', why: 'Attackers know about published problems; updating usually fixes it.' },
   coverage: { title: 'Page not checked', plain: 'This page exists in the code but Clear View did not capture it yet.', why: 'Problems there would go unnoticed.' },
   scenario: { title: 'Expected state missing', plain: 'With this sample data the page did not show the state the project expects, such as empty or failed.', why: 'People would see a blank or misleading page in that situation.' },
+  precondition: { title: 'Page was not ready', plain: 'The content this page waits for did not appear, so the image may show something else.', why: 'Conclusions from this image could be wrong.' },
   expectation: { title: 'Step did not go as expected', plain: 'A recorded step finished, but something it was supposed to show or request was missing or different.', why: 'The journey may be broken for people too.' },
   stress: { title: 'Struggles under load', plain: 'When many requests arrive at once, this page slows down or fails.', why: 'Busy moments (a launch, an event) could take it down.' },
 };

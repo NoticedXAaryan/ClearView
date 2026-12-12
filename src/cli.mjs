@@ -51,7 +51,7 @@ Understand the code (no config, browser or running app needed)
 Look
   capture [--scenario <name>|all]  screenshot every page on every device, with checks
   watch <file> --screen <id> --device <name>  refresh one capture when a source file changes
-  flows [--check] [--scenario <name>]  record journeys; --check exits nonzero for unmet or unavailable expectations
+  flows [--check] [--observe] [--scenario <name>]  record journeys; --check exits nonzero for unmet or unavailable expectations
   trace "<journey>"          inspect recorded actions and request timing
   settings [--only <name>]  list project setting names and locations
   map                       database diagrams and an infrastructure map
@@ -102,7 +102,7 @@ function opts(argv) {
       link: { type: 'string', multiple: true }, output: { type: 'string', multiple: true }, agent: { type: 'string' }, state: { type: 'string' }, to: { type: 'string' },
       help: { type: 'boolean', short: 'h' }, out: { type: 'string' }, agents: { type: 'boolean' }, force: { type: 'boolean' }, 'no-serve': { type: 'boolean' },
       'no-deps': { type: 'boolean' }, concurrency: { type: 'string' }, seconds: { type: 'string' }, 'allow-remote': { type: 'boolean' }, final: { type: 'boolean' },
-      root: { type: 'string' }, saved: { type: 'boolean' }, refresh: { type: 'boolean' }, snapshot: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
+      root: { type: 'string' }, saved: { type: 'boolean' }, observe: { type: 'boolean' }, refresh: { type: 'boolean' }, snapshot: { type: 'string' }, fresh: { type: 'boolean' }, preview: { type: 'boolean' }, budget: { type: 'string' }, kind: { type: 'string' }, limit: { type: 'string' }, cursor: { type: 'string' }, depth: { type: 'string' },
       scope: { type: 'string' }, since: { type: 'string' }, changed: { type: 'boolean' }, task: { type: 'string' }, step: { type: 'string' }, check: { type: 'boolean' }, patch: { type: 'boolean' }, url: { type: 'string' }, remove: { type: 'boolean' },
       target: { type: 'string' }, after: { type: 'string' }, contract: { type: 'string' }, acceptance: { type: 'string' }, claim: { type: 'string' }, request: { type: 'string' }, minutes: { type: 'string' }, scenario: { type: 'string' }, markdown: { type: 'boolean' }, stdin: { type: 'boolean' },
     },
@@ -278,7 +278,7 @@ export async function main(argv = process.argv.slice(2)) {
     case 'capture': { const stop = await startWebServers(config); const r = await capture(config, o).finally(stop); await runHook(config, 'afterCapture', { manifest: r.manifest }); console.log(`\nCaptured ${r.count} shots.`); buildGallery(config); return 0; }
     case 'flows': {
       const stop = await startWebServers(config);
-      const result = await runFlows(config, { only: o.flow, scenario: o.scenario }).finally(stop);
+      const result = await runFlows(config, { only: o.flow, scenario: o.scenario, observe: o.observe }).finally(stop);
       buildGallery(config);
       if (o.check && (!result.count || result.failed)) {
         console.error(result.count ? `${result.failed} journey(s) did not complete all checks. Open Journeys to inspect the failing step.` : 'No matching journeys to check.');

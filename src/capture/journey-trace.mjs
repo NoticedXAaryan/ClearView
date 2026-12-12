@@ -78,6 +78,8 @@ export function recordJourney(origin, { routes = [], phases = [], correlation = 
   }
   return {
     now, attach,
+    /** Every recorded request in start order, for state transitions. */
+    all: () => requests.map((r) => ({ ...r, atMs: Math.round(r.atMs) })),
     checkpoint() { return { atMs: now(), dropped }; },
     since(page, previous) {
       const recent = requests.filter((item) => owners.get(item) === page && item.atMs > (previous?.atMs ?? -1));

@@ -8,6 +8,7 @@ import { cleanIssues, watchPage, inspectPage, issuesFor } from './checks.mjs';
 import { measurePage, measurementIssues } from '../analyze/page.mjs';
 import { runHook } from '../plugins.mjs';
 import { slug, sleep, readJson, writeJson, log } from '../util/common.mjs';
+import { createRecorder, observeOptions } from './observe/recorder.mjs';
 import { maskSelectors, safeText, safeUrl } from './privacy.mjs';
 import { forCaptureDevice } from './presets.mjs';
 import { appInScenario, scenarioVersion } from './simulation.mjs';
@@ -68,6 +69,8 @@ export async function capture(config, opts = {}) {
       for (const device of devices ?? app.devices) {
         if (app.nativeDevice && device !== app.nativeDevice) continue;
         const contexts = new Map();
+        const watching = observeOptions(opts.observe || app.observe || null);
+        const allMasks = maskSelectors(config, app, ...selected);
         try {
           for (const screen of selected) {
             if (screen.devices && !screen.devices.includes(device)) continue;
@@ -78,7 +81,11 @@ export async function capture(config, opts = {}) {
               contexts.set(key, { ...ctx, page: await ctx.context.newPage() });
             }
             const ctx = contexts.get(key);
-            const shot = await captureScreen(ctx, screen, device, config, app);
+            const recorder = watching ? createRecorder(config, { subject: `screen-${screen.id}-${device}${opts.scenario ? `--${opts.scenario}` : ''}`, name: screen.name, appId: app.id, app, options: watching, masks: allMasks, mode: app.fixtures ? 'fixture' : 'live', device, scenario: opts.scenario ?? null, role: screen.auth ? authProfile(config, screen.auth)?.name ?? 'inline' : null }) : null;
+            await recorder?.attach(ctx.context);
+            const shot = await captureScreen(ctx, screen, device, config, app, recorder);
+            const observed = await recorder?.finish();
+            if (observed) shot.states = observed;
             Object.assign(shot, { browser: version, scale: config.devices[device].deviceScaleFactor ?? 1, checks: CHECKS_VERSION }, opts.scenario ? { scenario: opts.scenario, scenarioVersion: scenarioVersion(base, opts.scenario) } : {}, ctx.unmatched?.size ? { unmatched: [...ctx.unmatched].sort() } : {});
             upsertShot(manifest, screen, device, shot, authProfile(config, screen.auth)?.name ?? (screen.auth ? 'inline' : null), opts.scenario);
             count++;
@@ -99,23 +106,24 @@ export async function capture(config, opts = {}) {
   return { count, manifest };
 }
 
-async function captureScreen(ctx, screen, device, config, app) {
+async function captureScreen(ctx, screen, device, config, app, recorder) {
   const { page, auth, profile } = ctx;
   const origin = new URL(screen.url).origin;
   const watcher = watchPage(page, config, origin);
   const file = `shots/${screen.appId}/${slug(screen.name)}-${device}${app.scenario ? `--${app.scenario}` : ''}.png`;
   const abs = path.join(config.outDir, file);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  let status = 0, navError = null, response = null, expected = null;
+  let status = 0, navError = null, response = null, expected = null, missing = null, unsettled = null;
   ctx.unmatched?.clear();
   try {
     response = await page.goto(screen.url, { waitUntil: 'domcontentloaded', timeout: config.capture.timeoutMs });
     status = response?.status() ?? 0;
     // Apps that poll never reach "network idle", so wait for it briefly, then settle for animations.
     await page.waitForLoadState('networkidle', { timeout: screen.idleTimeoutMs ?? 6000 }).catch(() => {});
-    if (screen.waitFor) await page.locator(screen.waitFor).first().waitFor({ timeout: 15000 }).catch(() => {});
+    // A missed condition keeps the image as a diagnostic and says that the intended page was not confirmed.
+    if (screen.waitFor) await page.locator(screen.waitFor).first().waitFor({ timeout: 15000 }).catch(() => { missing = 'The expected content did not appear before the image was taken.'; });
     if (screen.prepare) await screen.prepare({ page, screen, device });
-    await sleep(screen.settleMs ?? config.capture.settleMs);
+    if (recorder && screen.settleMs == null) { const r = await recorder.settle(page); if (!r.settled) unsettled = r.reason; } else await sleep(screen.settleMs ?? config.capture.settleMs);
     if (app.expected) expected = { ...app.expected, outcome: await page.locator(app.expected.visible).first().isVisible().catch(() => false) ? 'passed' : 'failed' };
     const mask = maskSelectors(config, app, screen).map((sel) => page.locator(sel));
     await page.screenshot({ path: abs, fullPage: app.nativeDevice ? false : screen.fullPage ?? config.capture.fullPage, mask, animations: 'disabled', timeout: 30000 });
@@ -129,7 +137,9 @@ async function captureScreen(ctx, screen, device, config, app) {
   const measured = navError ? { perf: null, a11y: null, headers: null, meta: null, links: [] } : await measurePage(page, response, config, maskSelectors(config, app, screen));
   issues.push(...measurementIssues(measured, config, app));
   if (app.expected && expected?.outcome === 'failed') issues.push({ kind: 'scenario', severity: 'error', message: `did not show the "${app.expected.label}" state` });
+  if (missing) issues.push({ kind: 'precondition', severity: 'warn', message: missing });
   const shot = {
+    ...(unsettled ? { unsettled } : {}),
     mode: app.fixtures ? 'fixture' : 'live',
     file: navError ? null : file,
     status, finalUrl: safeUrl(page.url()), title: safeText(inspection.title), heading: safeText(inspection.heading, 80),

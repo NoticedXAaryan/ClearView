@@ -1,0 +1,5 @@
+{
+  "Choose and cancel": { "visits": ["start", "loading", "choices", "details", "confirm", "details"], "distinct": 5 },
+  "Fail and retry": { "visits": ["start", "loading", "choices", "details", "confirm", "sending", "failed", "sending", "countdown", "done"], "distinct": 9 },
+  "Unreachable": { "never": ["supervisor"] }
+}

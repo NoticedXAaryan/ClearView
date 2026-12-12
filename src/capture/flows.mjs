@@ -12,6 +12,7 @@ import { resolveSecret } from '../config.mjs';
 import { slug, sleep, log } from '../util/common.mjs';
 import { recordJourney } from './journey-trace.mjs';
 import { apiOperations, appInScenario, scenarioVersion, stepChecks, stepResources } from './simulation.mjs';
+import { createRecorder, observeOptions } from './observe/recorder.mjs';
 import { recordHistory } from '../project/history.mjs';
 import { projectContext, readSnapshot } from '../project/snapshot.mjs';
 
@@ -30,7 +31,7 @@ export async function clickText(page, patterns) {
   }, sources);
 }
 
-export async function runFlows(config, { only, scenario = null, browser: given = null } = {}) {
+export async function runFlows(config, { only, scenario = null, browser: given = null, observe = false } = {}) {
   const flows = config.flows.filter((f) => !only || slug(f.name) === slug(only) || f.name === only);
   if (!flows.length) { log('No flows matched.'); return { count: 0 }; }
   const manifest = loadManifest(config);
@@ -41,7 +42,7 @@ export async function runFlows(config, { only, scenario = null, browser: given =
   try {
     for (const flow of flows) {
       log(`\n▶ flow: ${flow.name}`);
-      const result = await runFlow(browser, config, flow, scenario);
+      const result = await runFlow(browser, config, flow, scenario, observe);
       recorded.push(result.id);
       if (result.error || result.steps.some((s) => s.checks.some((c) => c.outcome !== 'passed'))) failed++;
       const previous = manifest.flows.findIndex((f) => f.id === result.id);
@@ -62,7 +63,7 @@ export function remember(config, manifest, what) {
   try { recordHistory(config, manifest, { ...what, snapshot: readSnapshot(projectContext(config))?.snapshot ?? null }); } catch (error) { log(`  Run history was not updated (${error.code ?? error.message}).`); }
 }
 
-async function runFlow(browser, config, flow, scenario) {
+async function runFlow(browser, config, flow, scenario, observe) {
   const id = slug(flow.name) + (scenario ? `--${scenario}` : '');
   const base = config.apps.find((a) => a.id === flow.app || a.name === flow.app) ?? null;
   const app = scenario ? appInScenario(base, scenario) : base;
@@ -109,12 +110,18 @@ async function runFlow(browser, config, flow, scenario) {
   const boundaries = [];
   trace?.attach(page);
   let error = null;
+  const watching = observeOptions(flow.observe ?? (observe || null));
+  const recorder = watching && app ? createRecorder(config, { subject: id, name: flow.name, appId: app.id, app, options: watching, masks, mode: app.fixtures ? 'fixture' : 'live', device, trace, scenario, role: authProfile(config, flow.auth)?.name ?? null }) : null;
+  // Watching starts after sign-in, so a sign-in form is never observed.
+  await recorder?.attach(context);
 
   const step = async (name, opts = {}) => {
     const target = opts.page ?? page;
     const stepDevice = opts.device ?? target.__clearviewDevice ?? device;
     if (app?.nativeDevice && stepDevice !== app.nativeDevice) throw new Error('Step device differs from the native display.');
-    if (opts.settleMs !== 0) await sleep(opts.settleMs ?? 600);
+    // With observation on, wait for the page itself rather than for a fixed time.
+    const settled = recorder && opts.settleMs == null ? await recorder.settle(target, { ready: opts.ready ?? null, deadline: opts.readyMs }) : null;
+    if (!settled && opts.settleMs !== 0) await sleep(opts.settleMs ?? 600);
     const n = String(steps.length + 1).padStart(2, '0');
     const label = name ?? (safeText((await inspectPage(target, config)).heading, 80) || `step ${n}`);
     const file = `${mediaDir}/${n}-${slug(label)}.png`;
@@ -131,9 +138,16 @@ async function runFlow(browser, config, flow, scenario) {
     const elapsedMs = Date.now() - started;
     const recent = trace?.since(target, boundaries.at(-1));
     if (trace) boundaries.push(trace.checkpoint());
-    const checks = await stepChecks(target, opts.expect ?? [], recent, operations, elapsedMs);
+    const wanted = opts.expect ?? [];
+    const stateChecks = [];
+    for (const e of wanted.filter((x) => x.state)) {
+      const r = recorder ? await recorder.waitForState(target, e.state, e.withinMs) : null;
+      stateChecks.push({ label: e.label ?? `State "${e.state}"`, kind: 'state', outcome: !r ? 'unavailable' : r.ok ? 'passed' : 'failed', detail: !r ? 'State observation is off for this journey' : r.ok ? 'This state is showing' : `The page shows "${r.saw ?? 'an unknown state'}"${r.earlier ? '. The expected state appeared earlier and has gone' : ''}`, atMs: elapsedMs, expected: { state: e.state } });
+    }
+    const checks = [...stateChecks, ...await stepChecks(target, wanted.filter((x) => !x.state), recent, operations, elapsedMs)];
+    const seen = recorder ? await recorder.current(target) : null;
     const resources = await stepResources(target);
-    steps.push({ n: steps.length + 1, name: label, file: captured ? file : null, url: safeUrl(target.url()), device: stepDevice, heading: safeText(inspection.heading, 80), issues, checks, resources, elapsedMs, t: target === page ? elapsedMs / 1000 : null });
+    steps.push({ n: steps.length + 1, name: label, file: captured ? file : null, url: safeUrl(target.url()), device: stepDevice, heading: safeText(inspection.heading, 80), issues, checks, resources, elapsedMs, ...(seen ? { observation: seen.n, state: seen.state } : {}), ...(settled && !settled.settled ? { unsettled: settled.reason } : {}), t: target === page ? elapsedMs / 1000 : null });
     log(`  ${n} ${label}${issues.some((i) => i.severity !== 'info') ? ' ⚠ ' + issues.map((i) => i.kind).join(',') : ''}`);
     return steps[steps.length - 1];
   };
@@ -142,6 +156,7 @@ async function runFlow(browser, config, flow, scenario) {
     if (app?.nativeDevice && d !== app.nativeDevice) throw new Error('This app uses its native display for all steps.');
     const ctx = await newContext(browser, config, d, a, {}, app);
     extraContexts.push(ctx.context);
+    await recorder?.attach(ctx.context, 'device');
     const p = await ctx.context.newPage();
     p.__clearviewDevice = d;
     observe(p);
@@ -172,6 +187,7 @@ async function runFlow(browser, config, flow, scenario) {
     const recorded = await trace.finish(boundaries);
     steps.forEach((s, i) => { s.trace = recorded[i]; });
   }
+  const observed = recorder ? await recorder.finish({ requests: trace?.all() ?? [], steps: steps.map((s) => ({ n: s.n, name: s.name, observation: s.observation ?? null, failed: s.checks.some((c) => c.outcome === 'failed') })) }) : null;
   for (const { watcher, detach } of watchers.values()) { watcher.stop(); detach(); }
   const video = page.video();
   for (const c of extraContexts) await c.close().catch(() => {});
@@ -188,6 +204,7 @@ async function runFlow(browser, config, flow, scenario) {
   return {
     mode: app?.fixtures ? 'fixture' : 'live',
     ...(scenario ? { scenario, scenarioLabel: app.scenarios[scenario].label ?? scenario, scenarioVersion: scenarioVersion(base, scenario), baseId: slug(flow.name) } : {}),
+    ...(observed ? { states: observed } : {}),
     ...(unmatched?.size ? { unmatched: [...unmatched].sort() } : {}),
     id, name: flow.name + (scenario ? ` · ${app.scenarios[scenario].label ?? scenario}` : ''), app: app?.name ?? null, appId: app?.id ?? null, device, description: flow.description ?? null,
     ...(policy.reason ? { videoNote: policy.reason } : {}),

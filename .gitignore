@@ -19,6 +19,7 @@ examples/picobooth/
 examples/*-private/
 examples/basic/clearview-review/
 examples/orders/clearview-review/
+examples/service-desk/clearview-review/
 
 # Build, pack and test artefacts
 *.tgz
