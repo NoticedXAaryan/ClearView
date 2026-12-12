@@ -42,7 +42,7 @@
   const order = (id) => { const i = D.appOrder.indexOf(id); return i < 0 ? 999 : i; };
   const screens = M.screens.slice().sort((a, b) => order(a.appId) - order(b.appId));
   const devices = D.devices;
-  const S = { rail: store.get('rail', 'expanded'), settings: false, view: 'overview', index: 0, device: devices[0], compareDevice: null, screenTab: 'capture', capture: null, captureError: null, flow: 0, step: 0, flowTab: 'recording', q: '', filter: 'all', taskOwner: 'all', taskView: store.get('task-view', 'list'), query: '', researchScreen: null, active: null, simple: store.get('simple', true), theme: store.get('theme', 'system'), mapTab: D.code || !D.ui?.length ? 'code' : 'ui', node: null, nodeTab: 'about', doc: null, docSection: null, scope: '', homeRow: null, request: 0, stateCell: null, taskScope: 'all', more: {}, menu: false, explain: null, db: {} };
+  const S = { rail: store.get('rail', 'expanded'), settings: false, view: 'overview', index: 0, device: devices[0], compareDevice: null, screenTab: 'capture', capture: null, captureError: null, flow: 0, step: 0, flowTab: 'recording', q: '', filter: 'all', taskOwner: 'all', taskView: store.get('task-view', 'list'), query: '', researchScreen: null, active: null, simple: store.get('simple', true), theme: store.get('theme', 'system'), mapTab: D.code || !D.ui?.length ? 'code' : 'ui', node: null, nodeTab: 'about', doc: null, docSection: null, scope: '', homeRow: null, request: 0, stateCell: null, observation: null, element: null, inspect: false, under: [], elementQuery: '', allElements: false, taskScope: 'all', more: {}, menu: false, explain: null, db: {} };
   const R = { comments: [], online: false, author: store.get('author', D.author || '') };
   const LS = `review:${D.project}`;
   const mobile = matchMedia('(max-width: 820px)');
@@ -156,6 +156,15 @@
   const W = window.ClearViewWorkspace({ h, icon, D, M, S, R, go: (p) => go(p), navigate: (...a) => navigate(...a), render: (...a) => render(...a), api, store, plural, header: (...a) => header(...a), workspacePage, tabs, toast, copyText: (t) => copyText(t),
     openComposer: (...a) => openComposer(...a), openScreen: (...a) => openScreen(...a), screenTile: (x) => screenTile(x), title, tone, devName, stateOf, AGENT, screens });
 
+  const ST = window.ClearViewStates({ h, icon, D, S, R, go: (p) => go(p), render: (...a) => render(...a), api, plural, toast, copyText: (t) => copyText(t), openComposer: (...a) => openComposer(...a) }, W);
+  const journeyStates = (f) => ST.view(f.states, {
+    id: f.id, command: `clearview flows --flow ${f.baseId ?? f.id} --observe`, observation: () => f.steps[S.step]?.observation,
+    target: (run, o) => ({ flow: f.id, step: run.steps.findLast((x) => x.observation != null && x.observation <= o.n)?.n ?? 1, device: f.device }), owns: (c) => c.flow === f.id,
+  });
+  const screenStates = (screen) => ST.view(screen.shots[S.device]?.states, {
+    id: `${screen.id}|${S.device}`, command: `clearview capture --screen ${screen.id} --device ${S.device} --observe`, target: () => ({ screen: screen.id, device: S.device }), owns: (c) => c.screen === screen.id && c.device === S.device,
+  });
+
   // ---------- theme ----------
   let mermaidReady = null, mermaidTheme = null, seq = 0;
   function applyTheme() { if (S.theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = S.theme; }
@@ -171,6 +180,7 @@
     const pageOffset = app.querySelector('.page')?.scrollTop ?? 0;
     const same = lastView === [S.view, S.doc, S.node, S.index, S.flow].join('|');
     lastView = [S.view, S.doc, S.node, S.index, S.flow].join('|');
+    const stripOffset = app.querySelector('.state-strip')?.scrollLeft ?? 0;
     const listOffset = app.querySelector('.pages')?.scrollTop ?? 0;
     app.className = 'app' + (S.menu ? ' menu-open' : '');
     app.dataset.rail = S.rail;
@@ -178,6 +188,7 @@
       h('main', { class: 'main', inert: S.menu && mobile.matches }, ...VIEWS[S.view]()));
     app.querySelector('.main h1').tabIndex = -1;
     app.querySelector('.pages')?.scrollTo(0, listOffset);
+    if (same && stripOffset && app.querySelector('.state-strip')) app.querySelector('.state-strip').scrollLeft = stripOffset;
     if (same && pageOffset) app.querySelector('.page')?.scrollTo(0, pageOffset);
     if (focus) app.querySelector(`[data-focus="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     writeHash(pushHistory);
@@ -192,9 +203,9 @@
         h('button', { class: 'btn icon ghost mobile-menu', 'aria-label': 'Close navigation', onclick: closeNavigation }, icon('close'))),
       h('nav', { class: 'nav', 'aria-label': 'Workspace' }, groups.map(([label, items]) => h('div', { class: 'nav-group' },
         h('div', { class: 'nav-label' }, label), items.map(([id, name, n]) => h('button', {
-          'aria-label': name, title: name, 'data-focus': 'nav-' + id, 'aria-current': (S.view === id || { pages: 'library', health: 'map', references: 'integrations' }[S.view] === id) ? 'page' : null,
+          'aria-label': n ? `${name} ${n} open` : name, title: name, 'data-focus': 'nav-' + id, 'aria-current': (S.view === id || { pages: 'library', health: 'map', references: 'integrations' }[S.view] === id) ? 'page' : null,
           onclick: () => navigate(id),
-        }, icon(id), h('span', { class: 'nav-name' }, name), n ? h('span', { class: 'n', 'aria-label': plural(n, 'open task') }, n) : null))))));
+        }, icon(id), h('span', { class: 'nav-name' }, name), ' ', n ? h('span', { class: 'n', 'aria-label': plural(n, 'open task') }, n) : null))))));
     if (S.view === 'pages') {
       const section = h('div', { class: 'side-section' },
         h('div', { class: 'side-label' }, 'Captured pages', h('span', {}, screens.length)),
@@ -389,7 +400,7 @@
       [shot?.mode === 'fixture' ? null : h('a', { class: 'btn live-link', href: screen.url, target: '_blank', rel: 'noreferrer' }, icon('ext'), 'Open live page'),
         h('button', { class: 'btn primary', 'data-focus': 'add-note', onclick: () => openComposer(target, shot?.file) }, icon('plus'), 'Add note')]);
     const toolbar = h('div', { class: 'preview-toolbar' },
-      tabs('Screen view', [['capture', 'Capture'], ...(native ? [] : [['compare', 'Compare']]), ['checks', 'Checks']], tab, 'screen-content', (screenTab) => go({ screenTab })),
+      tabs('Screen view', [['capture', 'Capture'], ['states', 'States'], ...(native ? [] : [['compare', 'Compare']]), ['checks', 'Checks']], tab, 'screen-content', (screenTab) => go({ screenTab })),
       h('span', { class: 'grow' }),
       count ? h('a', { class: 'btn preview-notes', href: '#page-notes', onclick: (e) => { e.preventDefault(); document.getElementById('page-notes').focus(); } }, plural(count, 'note')) : null,
       screens.length > 1 ? h('div', { class: 'pager', role: 'group', 'aria-label': 'Browse pages' },
@@ -405,7 +416,8 @@
       D.code ? h('button', { class: 'btn sm', onclick: () => W.openItem({ id: 'screen-source:' + screen.id, name: screen.name }, { push: false }) }, 'Show source') : null,
       tab === 'capture' && shot?.file ? h('a', { class: 'btn sm', href: shot.file, download: '' }, 'Download') : null);
     const inner = h('div', { class: `canvas-inner screen-${tab}${S.zoom === 'actual' ? ' actual-size' : ''}`, style: { '--actual': `${shot?.viewport?.width ?? 1440}px` } });
-    if (tab === 'compare') {
+    if (tab === 'states') inner.append(h('div', { class: 'screen-states' }, screenStates(screen)));
+    else if (tab === 'compare') {
       inner.append(h('div', { class: 'compare-grid' }, [S.device, other].map((device) => h('section', { class: 'compare-pane', 'aria-label': devName(device) },
         h('div', { class: 'compare-head' }, icon(devIcon(device)), h('strong', {}, devName(device)), h('span', { class: 'muted' }, devSize(device, screen.shots[device]))),
         previewImage(screen, device, false)))), screen.shots[S.device]?.file && screen.shots[other]?.file ? h('p', { class: 'notice' }, 'These are different devices, so this is for exploring the layout.') : null);
@@ -599,11 +611,12 @@
       finally { save.disabled = false; }
     };
     const error = h('p', { class: 'form-error', role: 'alert' });
+    const anchorLine = target.anchor ? h('p', { class: 'muted' }, target.anchor.name ? `${target.anchor.name} (${target.anchor.role}) in “${target.anchor.stateName}”` : `State “${target.anchor.stateName}”`) : null;
     const form = h('form', { onsubmit: submit },
       h('h2', { id: 'note-title' }, assetRequest ? 'Create an asset' : evidence ? 'Request a fix' : target.screen === 'project/settings' ? 'Request a settings change' : box ? 'Note on an area' : x != null ? 'Note on a point' : target.screen?.startsWith('project/') ? 'Request a project review' : target.target ? 'Create a task' : 'Add a note'),
       assetRequest ? h('div', { class: 'asset-fields' }, h('label', {}, 'Format', format), h('label', {}, 'Generator', model)) : null,
       assetRequest && initialLinks.length ? h('ul', { class: 'asset-references' }, initialLinks.map((url) => h('li', {}, h('a', { href: url, target: '_blank', rel: 'noreferrer' }, url)))) : null,
-      evidence ? h('blockquote', {}, evidence.message) : null, target.target ? h('p', {}, h('code', {}, target.target.replace(/^\w+:/, ''))) : null,
+      evidence ? h('blockquote', {}, evidence.message) : null, anchorLine, target.target ? h('p', {}, h('code', {}, target.target.replace(/^\w+:/, ''))) : null,
       h('label', { for: 'note-text' }, evidence ? 'What should happen instead?' : 'What should change?'), text,
       h('label', {}, 'Acceptance check (optional)', acceptance),
       h('details', { class: 'composer-options' }, h('summary', {}, 'Type, references and attachments'), assetRequest ? null : types, links,
@@ -681,15 +694,17 @@
     return card;
   }
   function whereLabel(c) {
-    if (c.flow) { const f = M.flows?.find((x) => x.id === c.flow); return `${f?.name ?? c.flow} · step ${c.step}`; }
+    if (c.flow) { const f = M.flows?.find((x) => x.id === c.flow); return `${f?.name ?? c.flow} · ${c.anchor ? `state ${c.anchor.stateName}${c.anchor.name ? ` · ${c.anchor.name}` : ''}` : `step ${c.step}`}`; }
     const s = screens.find((x) => x.id === c.screen);
     return `${s?.app ?? c.context?.app ?? ''} / ${s?.name ?? c.context?.name ?? c.screen}${c.device ? ` · ${c.device}` : ''}`;
   }
   function jump(c) {
-    if (c.flow) go({ view: 'flows', flow: Math.max(0, (M.flows ?? []).findIndex((f) => f.id === c.flow)), step: Math.max(0, (c.step ?? 1) - 1), active: c.id });
+    if (c.flow && c.anchor && M.flows?.find((f) => f.id === c.flow)?.states?.run === c.anchor.run) go({ view: 'flows', flow: M.flows.findIndex((f) => f.id === c.flow), step: Math.max(0, (c.step ?? 1) - 1), flowTab: 'states', observation: c.anchor.observation, element: c.anchor.element ?? null, inspect: !!c.anchor.element });
+    else if (c.flow) go({ view: 'flows', flow: Math.max(0, (M.flows ?? []).findIndex((f) => f.id === c.flow)), step: Math.max(0, (c.step ?? 1) - 1), active: c.id });
     else {
       const screen = screens.find((s) => s.id === c.screen);
-      if (screen) openScreen(screen, { ...(c.device ? { device: c.device } : {}), active: c.id });
+      if (screen && c.anchor) openScreen(screen, { device: c.device, screenTab: 'states', observation: c.anchor.observation, element: c.anchor.element ?? null, inspect: !!c.anchor.element });
+      else if (screen) openScreen(screen, { ...(c.device ? { device: c.device } : {}), active: c.id });
     }
     document.getElementById('n-' + c.id)?.focus();
   }
@@ -878,7 +893,7 @@
     const bar = header(f.name, 'Journeys', [
       R.online && (!D.configuredJourneys || D.configuredJourneys.some((flow) => flow.id === (f.baseId ?? f.id))) ? journeyRunButton(f) : null,
       R.online && D.configuredJourneys?.find((flow) => flow.id === (f.baseId ?? f.id))?.scenarios?.length ? h('select', { class: 'btn', 'aria-label': 'Sample state', onchange: (e) => { if (e.target.value) runJourney(f.baseId ?? f.id, e.target.value); } }, h('option', { value: '' }, 'Run with a state…'), D.configuredJourneys.find((flow) => flow.id === (f.baseId ?? f.id)).scenarios.map((x) => h('option', { value: x.id }, x.label))) : null,
-      M.flows.length > 1 ? h('select', { class: 'btn', 'aria-label': 'Journey', onchange: (e) => go({ flow: Number(e.target.value), step: Math.max(0, M.flows[Number(e.target.value)].steps.findIndex((x) => x.checks?.some((c) => c.outcome === 'failed'))), request: 0 }) }, M.flows.map((x, i) => h('option', { value: i, selected: i === S.flow }, x.name))) : null,
+      M.flows.length > 1 ? h('select', { class: 'btn', 'aria-label': 'Journey', onchange: (e) => go({ observation: null, element: null, flow: Number(e.target.value), step: Math.max(0, M.flows[Number(e.target.value)].steps.findIndex((x) => x.checks?.some((c) => c.outcome === 'failed'))), request: 0 }) }, M.flows.map((x, i) => h('option', { value: i, selected: i === S.flow }, x.name))) : null,
       h('button', { class: 'btn icon', 'data-focus': 'flow-prev', 'aria-label': 'Previous step', onclick: () => move(-1) }, icon('left')),
       h('button', { class: 'btn icon', 'data-focus': 'flow-next', 'aria-label': 'Next step', onclick: () => move(1) }, icon('right'))]);
     const page = h('div', { class: 'page' }); const inner = h('div', { class: 'page-inner' });
@@ -891,7 +906,8 @@
         h('span', {}, plural(f.steps.length, 'step')), Number.isFinite(f.durationSec) ? h('span', {}, `${f.durationSec} s`) : null,
         checks.length ? h('span', {}, [plural(checks.length, 'check'), failed ? `${failed} failed` : null, unavailable ? `${unavailable} unavailable` : null].filter(Boolean).join(' · ')) : null),
       h('h2', {}, f.steps.length > 1 ? [f.steps[0].name, ' → ', f.steps.at(-1).name] : f.steps[0]?.name ?? 'No steps captured'),
-      f.description ? h('p', { class: 'sub' }, f.description) : null));
+      f.description ? h('p', { class: 'sub' }, f.description) : null,
+      f.videoNote ? h('p', { class: 'sub' }, f.videoNote) : null, f.states && S.flowTab !== 'states' ? h('div', {}, h('button', { class: 'btn', 'data-focus': 'open-states', onclick: () => go({ flowTab: 'states', observation: st?.observation ?? null }) }, `See ${plural(f.states.states, 'state')}`)) : null));
     if (f.error) inner.append(h('div', { class: 'explain-box' }, h('h2', {}, 'This journey stopped early'), h('p', {}, f.error)));
     const left = f.video && S.flowTab === 'recording' ? journeyPlayer(f, st) : null;
     const right = h('div', { class: 'journey-step' });
@@ -907,12 +923,12 @@
       if (f.video && st.t == null) right.append(h('p', { class: 'sub' }, 'This step was captured on a separate page. The video follows the primary page.'));
       if (st.file) right.append(shotView(st.file, `${f.name} step ${st.n}`, target, D.deviceInfo?.[st.device]?.category === 'Phone'));
     }
-    inner.append(tabs('Journey view', [['recording', 'Recording'], ['requests', 'Requests'], ['evidence', 'Evidence'], ['runs', 'Outline and runs']], S.flowTab, 'journey-content', (flowTab) => go({ flowTab })));
-    inner.append(h('div', { class: 'film', role: 'group', 'aria-label': 'Journey steps' }, f.steps.map((s, i) => h('button', {
-      'aria-current': String(i === S.step), 'data-focus': 'step-' + i, onclick: () => go({ step: i, request: 0 }),
+    inner.append(tabs('Journey view', [['recording', 'Recording'], ['states', 'States'], ['requests', 'Requests'], ['evidence', 'Evidence'], ['runs', 'Outline and runs']], S.flowTab, 'journey-content', (flowTab) => go({ flowTab })));
+    if (S.flowTab !== 'states') inner.append(h('div', { class: 'film', role: 'group', 'aria-label': 'Journey steps' }, f.steps.map((s, i) => h('button', {
+      'aria-current': String(i === S.step), 'data-focus': 'step-' + i, onclick: () => go({ step: i, request: 0, observation: null, element: null }),
     }, s.file ? h('img', { src: s.file, alt: '', loading: 'lazy' }) : null, h('span', {}, `${s.n}. ${s.name}`)))));
     inner.append(h('div', { id: 'journey-content', role: 'tabpanel', 'aria-labelledby': `journey-content-${S.flowTab}` },
-      S.flowTab === 'evidence' ? (st ? h('div', { class: 'evidence-tab' }, W.evidenceView(f, st), h('div', { class: 'flow' }, right)) : h('p', {}, 'No step was recorded.')) : S.flowTab === 'runs' ? W.runsPanel(f) : S.flowTab === 'requests' ? h('div', { class: 'flow trace-flow' }, journeyRequests(st), right)
+      S.flowTab === 'states' ? journeyStates(f) : S.flowTab === 'evidence' ? (st ? h('div', { class: 'evidence-tab' }, W.evidenceView(f, st), h('div', { class: 'flow' }, right)) : h('p', {}, 'No step was recorded.')) : S.flowTab === 'runs' ? W.runsPanel(f) : S.flowTab === 'requests' ? h('div', { class: 'flow trace-flow' }, journeyRequests(st), right)
         : h('div', { class: f.video ? 'flow' : '' }, left, right)));
     const list = R.comments.filter((c) => c.flow === f.id);
     if (list.length) inner.append(h('div', { class: 'card' }, h('h2', {}, 'Notes on this journey'), h('div', { style: { display: 'grid', gap: '8px', marginTop: '8px' } }, list.map((c) => noteCard(c, { where: true })))));
@@ -1409,7 +1425,7 @@
 
   // ---------- routing ----------
   function go(p) {
-    const newLocation = ['view', 'index', 'node', 'doc'].some((k) => k in p && p[k] !== S[k]);
+    const newLocation = ['view', 'index', 'node', 'doc', 'observation'].some((k) => k in p && p[k] !== S[k]);
     if ('view' in p || 'index' in p || 'flow' in p || 'step' in p) {
       if (!('active' in p)) S.active = null;
       if (!('explain' in p)) S.explain = null;
@@ -1424,8 +1440,8 @@
     go({ index: screens.indexOf(next), device: next.shots[S.device] ? S.device : Object.keys(next.shots)[0] ?? S.device });
   }
   function writeHash(push) {
-    const parts = S.view === 'pages' ? ['pages', cur()?.id ?? '', S.device ?? '', S.screenTab, S.compareDevice ?? '']
-      : S.view === 'flows' ? ['flows', curFlow()?.id ?? '', S.step + 1, S.flowTab]
+    const parts = S.view === 'pages' ? ['pages', cur()?.id ?? '', S.device ?? '', S.screenTab, S.compareDevice ?? '', ...(S.screenTab === 'states' && (S.observation || S.element) ? [S.observation ?? '', S.element ?? '', S.inspect ? 'inspect' : ''] : [])]
+      : S.view === 'flows' ? ['flows', curFlow()?.id ?? '', S.step + 1, S.flowTab, ...(S.flowTab === 'states' && (S.observation || S.inspect) ? [S.observation ?? '', S.element ?? '', S.inspect ? 'inspect' : ''] : [])]
         : S.view === 'map' ? ['map', S.mapTab, ...(S.mapTab === 'code' && S.node ? [S.node, S.nodeTab] : [])] : S.view === 'docs' && S.doc ? ['docs', S.doc, ...(S.docSection ? [S.docSection] : [])] : [S.view];
     const hash = '#' + parts.map(encodeURIComponent).join('|');
     if (hash !== location.hash) history[push ? 'pushState' : 'replaceState'](null, '', hash);
@@ -1434,21 +1450,24 @@
     const hash = location.hash.slice(1);
     let parts = [];
     try { parts = (hash.includes('|') ? hash.split('|').map(decodeURIComponent) : decodeURIComponent(hash).split('|')); } catch { /* malformed old link */ }
-    const [view, first, second, tab, compare] = parts;
+    const [view, first, second, tab, compare, fifth, sixth, seventh] = parts;
+    const stateAt = (n, element, mode) => { S.observation = Number(n) > 0 ? Math.floor(Number(n)) : null; S.element = element ? element.slice(0, 60) : null; S.inspect = mode === 'inspect'; };
     S.view = ({ screens: 'pages', review: 'tasks', coverage: 'health' })[view] ?? (Object.hasOwn(VIEWS, view) ? view : 'overview');
     if (S.view === 'pages') {
       const i = screens.findIndex((s) => s.id === first);
       if (i >= 0) S.index = i;
       if (devices.includes(second) || Object.hasOwn(D.deviceInfo ?? {}, second)) S.device = second;
       else S.device = Object.keys(cur()?.shots ?? {})[0] ?? devices[0];
-      S.screenTab = ['capture', 'compare', 'checks'].includes(tab) ? tab : 'capture';
+      S.screenTab = ['capture', 'states', 'compare', 'checks'].includes(tab) ? tab : 'capture';
+      stateAt(fifth, sixth, seventh);
       S.compareDevice = devices.includes(compare) || Object.hasOwn(D.deviceInfo ?? {}, compare) ? compare : null;
     }
     if (S.view === 'flows') {
       const i = (M.flows ?? []).findIndex((f) => f.id === first);
       if (i >= 0) S.flow = i;
       S.step = Math.max(0, Math.min((curFlow()?.steps.length ?? 1) - 1, (Number(second) || 1) - 1));
-      S.flowTab = ['requests', 'evidence', 'runs'].includes(tab) ? tab : 'recording';
+      stateAt(compare, fifth, sixth);
+      S.flowTab = ['states', 'requests', 'evidence', 'runs'].includes(tab) ? tab : 'recording';
     }
     if (S.view === 'map') { S.mapTab = first || 'code'; S.node = first === 'code' && second ? second.slice(0, 600) : null; S.nodeTab = ['impact', 'run'].includes(tab) ? tab : 'about'; }
     if (S.view === 'docs') { S.doc = first ? first.slice(0, 400) : null; S.docSection = second ?? null; }

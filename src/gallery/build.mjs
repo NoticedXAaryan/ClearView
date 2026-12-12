@@ -24,7 +24,7 @@ import { readExpected } from '../review/expected.mjs';
 import { escapeHtml, inlineJson, readJson, slug, toPosix, writeText } from '../util/common.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CLIENT = ['app.js', 'workspace.js', 'app.css', 'journeys.css', 'workspace.css'];
+const CLIENT = ['app.js', 'workspace.js', 'states.js', 'app.css', 'journeys.css', 'workspace.css'];
 const require = createRequire(import.meta.url);
 
 export function mermaidAsset() {
@@ -148,6 +148,7 @@ export function buildGallery(config) {
 <noscript>This gallery needs JavaScript.</noscript>
 <script src="data.js"></script>
 <script src="assets/workspace.js"></script>
+<script src="assets/states.js"></script>
 <script src="assets/app.js"></script>
 </body></html>
 `);

@@ -55,7 +55,7 @@ window.ClearViewStates = (cv, W) => {
     const strip = h('div', { class: 'state-strip', role: 'group', 'aria-label': 'States in order' }, run.observations.map((x) => h('button', { 'data-focus': 'obs-' + x.n, 'aria-current': String(x === o), onclick: () => pick(x.n), onkeydown: (e) => {
       const n = { ArrowRight: x.n + 1, ArrowLeft: x.n - 1, Home: 1, End: run.observations.length }[e.key];
       if (!n || n < 1 || n > run.observations.length) return;
-      e.preventDefault(); e.stopPropagation(); go({ observation: n, element: null, }); document.querySelector(`[data-focus="obs-${n}"]`)?.focus();
+      e.preventDefault(); e.stopPropagation(); go({ observation: n, element: null }); document.querySelector(`[data-focus="obs-${n}"]`)?.focus();
     } }, x.image ? h('img', { src: x.image, alt: '', loading: 'lazy' }) : h('span', { class: 'no-image' }, 'No image'), h('strong', {}, nameOf(run, x)), h('small', {}, `${(x.at / 1000).toFixed(1)} s${visit(run, x) > 1 ? ` · visit ${visit(run, x)}` : ''}${x.context !== 'main' ? ` · ${x.context}` : ''}`))));
     const addresses = new Set(run.observations.map((x) => x.url)).size;
     const summary = h('p', { class: 'state-summary' }, `${plural(new Set(run.states.map((s) => s.logical)).size, 'state')} in ${plural(run.observations.length, 'observation')}${addresses === 1 ? ' at one address' : ''}. `, declared ? `${declared.length - never.length} of ${declared.length} declared states seen.` : '', never.length ? h('span', { class: 'gap' }, ` Never seen: ${never.join(', ')}.`) : null, run.limits.omitted ? h('span', { class: 'gap' }, ` ${run.limits.omitted} later changes were left out at the limit.`) : null);
@@ -64,6 +64,7 @@ window.ClearViewStates = (cv, W) => {
       if (!d.found) return;
       problem.replaceChildren(h('p', {}, h('strong', {}, 'Problem: '), d.answer), h('div', { class: 'actions' }, d.observation !== o.n ? h('button', { class: 'btn primary', 'data-focus': 'to-problem', onclick: () => pick(d.observation) }, 'Go to this state') : null, d.next?.find ? h('button', { class: 'btn', onclick: () => W.openSearch(d.next.find) }, 'Find the handler') : null, h('button', { class: 'btn', onclick: () => copyText([...d.reproduce.steps.map((s, i) => `${i + 1}. ${s.do}`), `Expect: ${d.reproduce.expect}`, d.reproduce.command].join('\n')) }, 'Copy steps to repeat')));
     }, () => { /* the recording is still fully usable without this */ });
+    requestAnimationFrame(() => { const now = strip.querySelector('[aria-current="true"]'); if (now && (now.offsetLeft < strip.scrollLeft || now.offsetLeft + now.offsetWidth > strip.scrollLeft + strip.clientWidth)) strip.scrollLeft = now.offsetLeft - strip.clientWidth / 2; });
     const inspecting = !!S.inspect;
     const list = at(run, o);
     const chosen = S.element ? list.find((e) => e.id === S.element || e.uid === S.element) : null;

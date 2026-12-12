@@ -130,6 +130,13 @@ export function recoverReview(dir, meta = {}) {
 const clamp01 = (n) => Math.min(1, Math.max(0, Number(n) || 0));
 const cleanLinks = (links) => (links ?? []).map(String).map((s) => s.trim()).filter((s) => /^https?:\/\//i.test(s)).slice(0, 20);
 
+/** Where a note sits in a recording: the observation, the element and a place on its image to fall back on. */
+function cleanAnchor(a) {
+  if (!a || typeof a !== 'object' || !/^[a-z0-9-]{1,80}$/i.test(a.run ?? '') || !(Number(a.observation) >= 1)) return null;
+  const text = (v, n) => String(v ?? '').slice(0, n);
+  return { run: a.run, observation: Math.floor(Number(a.observation)), state: /^st_[a-f0-9]{6,20}$/.test(a.state ?? '') ? a.state : null, stateName: text(a.stateName, 80), ...(a.element && /^[\w:]{1,60}$/.test(a.element) ? { element: a.element, identity: ['key', 'name'].includes(a.identity) ? a.identity : 'instance', role: text(a.role, 30), name: text(a.name, 100) } : {}), ...(a.box ? { box: { x: clamp01(a.box.x), y: clamp01(a.box.y), w: clamp01(a.box.w), h: clamp01(a.box.h) } } : {}) };
+}
+
 export function validateComment(input) {
   const text = String(input.text ?? '').trim();
   if (!text) throw new Error('A comment needs text.');
@@ -142,6 +149,7 @@ export function validateComment(input) {
     step: input.step != null ? Number(input.step) : null,
     ...(input.target ? { target: String(input.target).slice(0, 300) } : {}),
     ...(Array.isArray(input.scope) && input.scope.length ? { scope: input.scope.map((x) => String(x).replaceAll('\\', '/').slice(0, 200)).filter((x) => !x.startsWith('/') && !x.includes('..')).slice(0, 20) } : {}),
+    ...(cleanAnchor(input.anchor) ? { anchor: cleanAnchor(input.anchor) } : {}),
     ...(input.contract ? { contract: String(input.contract).slice(0, 300) } : {}),
     ...(input.blockedBy ? { blockedBy: String(input.blockedBy).slice(0, 40) } : {}),
     x: input.x != null ? clamp01(input.x) : null,

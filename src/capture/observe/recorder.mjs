@@ -139,7 +139,7 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
       images++;
       const file = `states/${run}/${String(obs.n).padStart(3, '0')}.png`;
       fs.mkdirSync(folder, { recursive: true });
-      const offsets = await Promise.all(frames.map(async (f) => { try { const b = await (await f.frameElement()).boundingBox(); return b && { x: b.x, y: b.y, width: b.width, height: b.height }; } catch { return null; } }));
+      const offsets = await Promise.all(frames.map(async (f) => { try { const b = await (await f.frameElement()).boundingBox(); const v = line.frames.get(f)?.view; return b && { x: b.x, y: b.y, width: b.width, height: b.height, scrollX: v?.scrollX ?? 0, scrollY: v?.scrollY ?? 0 }; } catch { return null; } }));
       await line.page.screenshot({ path: path.join(config.outDir, file), fullPage: false, animations: 'allow', timeout: 10000, mask: masks.map((s) => line.page.locator(s)) });
       if (await now() !== obs.main) { fs.rmSync(path.join(config.outDir, file), { force: true }); obs.imageNote = 'The page changed while the image was taken, so it was not kept.'; return; }
       obs.image = file;

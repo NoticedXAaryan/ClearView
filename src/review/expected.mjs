@@ -20,3 +20,15 @@ export function markExpected(config, { id, reason, scope = 'everywhere', by = nu
   writeJson(file(config), saved);
   return saved;
 }
+
+const decisions = (config) => path.join(config.review.dir, 'state-reviews.json');
+/** A person's view of the differences between two recordings. It never blocks anything. */
+export function reviewStates(config, { from, to, decision, reason = '', by = null }) {
+  if (![from, to].every((r) => /^[a-z0-9-]{1,80}$/i.test(r ?? ''))) throw new Error('Name the two recordings.');
+  if (!['accepted', 'rejected', 'deferred'].includes(decision)) throw new Error('Choose accepted, rejected or deferred.');
+  const saved = readJson(decisions(config), null);
+  const list = saved?.version === 1 ? saved.reviews : [];
+  const entry = { from, to, decision, reason: String(reason).trim().slice(0, 500), by: by ? String(by).slice(0, 80) : null, at: new Date().toISOString() };
+  writeJson(decisions(config), { version: 1, reviews: [entry, ...list.filter((r) => r.from !== from || r.to !== to)].slice(0, 500) });
+  return entry;
+}

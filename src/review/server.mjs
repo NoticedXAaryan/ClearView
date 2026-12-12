@@ -15,7 +15,7 @@ import { runAsset } from '../agents/assets.mjs';
 import { findPublicPatterns } from '../agents/section-references.mjs';
 import { CONNECTORS, connectionSnippet } from '../agents/integrations.mjs';
 import { galleryProjection, openProject, OPERATIONS } from '../project/index.mjs';
-import { markExpected, readExpected } from './expected.mjs';
+import { markExpected, readExpected, reviewStates } from './expected.mjs';
 import { workflowMarkdown } from '../project/history.mjs';
 
 const TYPES = { '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
@@ -115,6 +115,10 @@ export function createServer(config, { meta: metaFn } = {}) {
           if (op === 'correct') { const saved = project.correct(String(body.id), { kind: body.kind, url: body.url, note: body.note, remove: !!body.remove }); startScan(); return json(res, 200, { saved }); }
           if (op === 'note') return json(res, 200, { notes: project.noteJourney(String(body.journey), { after: body.after, text: body.text }) });
           return json(res, 404, { error: 'unknown action' });
+        }
+        if (p === '/api/states/review' && req.method === 'POST') {
+          if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return json(res, 415, { error: 'Send JSON.' });
+          return json(res, 200, reviewStates(config, JSON.parse(await readBody(req, 4096))));
         }
         if (p === '/api/findings/expected') {
           if (req.method === 'GET') return json(res, 200, readExpected(config));

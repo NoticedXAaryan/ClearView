@@ -83,7 +83,7 @@ window.ClearViewWorkspace = (cv) => {
   /** Open whatever a result points at, in the view that knows most about it. */
   function openItem(item, { push = true } = {}) {
     const id = item.id;
-    if (push) remember({ id, name: item.name ?? id, kind: item.kind ?? '', at: item.at ?? null });
+    if (push) remember({ id, name: item.name ?? id, kind: item.kind ?? '', at: item.at ?? null, ...(item.recording ? { recording: item.recording, observation: item.observation } : {}) });
     if (id.startsWith('screen-source:')) return navigate('map', { mapTab: 'code', node: id.replace('screen-source:', 'screen:') });
     if (id.startsWith('screen:')) { const s = cv.screens.find((x) => x.id === id.slice(7)); if (s) return openScreen(s); }
     if (id.startsWith('journey:') || id.startsWith('step:')) {
@@ -91,13 +91,20 @@ window.ClearViewWorkspace = (cv) => {
       const i = (M.flows ?? []).findIndex((f) => f.id === flow);
       if (i >= 0) return navigate('flows', { flow: i, step: Math.max(0, (Number(n) || 1) - 1), flowTab: 'evidence' });
     }
+    if (/^(st|el)_/.test(id) && item.recording) {
+      const view = { observation: item.observation ?? null, element: id.startsWith('el_') ? id : null, inspect: id.startsWith('el_') };
+      const i = (M.flows ?? []).findIndex((f) => f.id === item.recording);
+      if (i >= 0) return navigate('flows', { flow: i, flowTab: 'states', ...view });
+      const [screenId, device] = item.recording.split('|'); const s = cv.screens.find((x) => x.id === screenId);
+      if (s) return openScreen(s, { device, screenTab: 'states', ...view });
+    }
     if (id.startsWith('task:')) { navigate('tasks', { taskOwner: 'all', taskScope: 'all' }); document.getElementById('task-' + id.slice(5))?.focus(); return undefined; }
     if (id.startsWith('doc:')) { const [path, slug] = id.slice(4).split('#'); return navigate('docs', { doc: path, docSection: slug ?? null }); }
     return navigate('map', { mapTab: 'code', node: id });
   }
 
   // ---------- search ----------
-  const KIND_GROUP = { package: 'Apps and packages', target: 'Apps and packages', screen: 'Screens', journey: 'Journeys', step: 'Journeys', route: 'Routes', endpoint: 'Endpoints', request: 'Requests', table: 'Tables', symbol: 'Code', source: 'Files', test: 'Files', config: 'Files', docs: 'Files', migration: 'Files', asset: 'Files', generated: 'Files', unknown: 'Files', binary: 'Files', task: 'Tasks', guide: 'Guides' };
+  const KIND_GROUP = { package: 'Apps and packages', target: 'Apps and packages', screen: 'Screens', state: 'States', element: 'Controls on screen', candidate: 'Possible states in source', journey: 'Journeys', step: 'Journeys', route: 'Routes', endpoint: 'Endpoints', request: 'Requests', table: 'Tables', symbol: 'Code', source: 'Files', test: 'Files', config: 'Files', docs: 'Files', migration: 'Files', asset: 'Files', generated: 'Files', unknown: 'Files', binary: 'Files', task: 'Tasks', guide: 'Guides' };
   function offlineSearch(query) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const all = [
@@ -260,7 +267,7 @@ window.ClearViewWorkspace = (cv) => {
   const unknowns = (list) => (list?.length ? h('section', { class: 'unknowns' }, h('h3', {}, 'Not known'), h('ul', {}, list.map((u) => h('li', {}, u)))) : null);
   function answerPanel(value, keys) {
     if (value.error) return h('div', {}, h('p', { class: 'notice warn' }, value.error.message), value.error.candidates?.length ? h('ul', { class: 'entities' }, value.error.candidates.map((x) => relationRow(x, 'candidates'))) : null);
-    return [h('p', { class: 'answer' }, value.answer), keys.filter((k) => value[k]?.length).map((k) => section(k, value[k])), value.truncated ? h('p', { class: 'muted' }, 'More results were left out. Narrow the search to see them.') : null, unknowns(value.unknown)];
+    return [h('p', { class: 'answer' }, value.answer), value.freshness && value.freshness.state === 'provisional' ? h('p', { class: 'notice' }, 'Still reading recent changes. ', h('button', { class: 'text-action', onclick: () => render() }, 'Check again')) : null, keys.filter((k) => value[k]?.length).map((k) => section(k, value[k])), value.truncated ? h('p', { class: 'muted' }, 'More results were left out. Narrow the search to see them.') : null, unknowns(value.unknown)];
   }
   function detail(id) {
     const name = id.replace(/^\w+:/, '');
@@ -276,7 +283,7 @@ window.ClearViewWorkspace = (cv) => {
     const tabList = [['about', 'Connections'], ['impact', 'If I change this'], ...(runnable ? [['run', 'Get it running']] : [])];
     const tab = tabList.some(([t]) => t === S.nodeTab) ? S.nodeTab : 'about';
     return h('article', { class: 'detail' }, head, tabs('Detail', tabList, tab, 'detail-content', (nodeTab) => go({ nodeTab })),
-      h('div', { id: 'detail-content', role: 'tabpanel', 'aria-labelledby': `detail-content-${tab}` }, what === 'runbook' && tab === 'run' ? runbookPanel(target) : later('Looking this up…', () => ask(what === 'impact' ? 'impact' : 'explain', { target: id }), (v) => [
+      h('div', { id: 'detail-content', role: 'tabpanel', 'aria-labelledby': `detail-content-${tab}` }, what === 'runbook' && tab === 'run' ? runbookPanel(target) : later('Looking this up…', () => ask(what === 'impact' ? 'impact' : 'explain', { target: id, ...(what === 'impact' ? { wait: 2500 } : {}) }, { fresh: what === 'impact' }), (v) => [
         ...[answerPanel(v, what === 'impact' ? ['direct', 'possible', 'checks', 'coverageMissing', 'broad', 'routes', 'endpoints', 'screens'] : ['targets', 'path', 'access', 'definitions', 'usedBy', 'related', 'reachedFrom', 'tests', 'uses', 'defines', 'tables', 'exports', 'routes', 'endpoints', 'dependencies', 'deploys'])].flat(),
         target && what !== 'impact' ? correction(target) : null])));
   }

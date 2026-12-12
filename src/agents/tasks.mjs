@@ -316,6 +316,7 @@ export function taskBrief(c, { config, manifest, index }) {
     c.attachments?.length ? `- Attached images: ${c.attachments.map((a) => `\`${path.relative(config.root, path.join(config.review.dir, a)).replace(/\\/g, '/')}\``).join(', ')}` : null,
     c.preview ? `- Staged preview screenshot: ${path.relative(config.root, path.join(config.outDir, c.preview.file)).replaceAll(path.sep, '/')}` : null,
     parent,
+    c.anchor ? `- State: "${c.anchor.stateName}", observation ${c.anchor.observation} of recording \`${c.anchor.run}\`${c.anchor.element ? `. Element: ${c.anchor.role} "${c.anchor.name}"${c.anchor.identity === 'instance' ? ' (no stable name or key; identified in this recording only)' : ` (\`${c.anchor.element}\`)`}` : ''}. The address alone does not reach it. See \`clearview project elements --run ${c.anchor.run} --observation ${c.anchor.observation}${c.anchor.element ? ` --element ${c.anchor.element}` : ''}\` and \`clearview project diagnose --run ${c.anchor.run}\`.` : null,
     c.target ? `- Place in the project: \`${c.target.replace(/^\w+:/, '')}\`` : null,
     c.scope?.length ? `- Files you may change: ${c.scope.map((p) => '`' + p + '`').join(', ')}. Ask before changing anything else.` : null,
     c.contract ? `- Agreed contract: \`${c.contract}\`. Record a proposed change instead of editing it alone.` : null,

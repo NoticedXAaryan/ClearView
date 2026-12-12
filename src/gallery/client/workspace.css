@@ -146,3 +146,30 @@ tr.timeout .span-track i, tr.error .span-track i { background: var(--bad); }
 .skip:focus { position: fixed; z-index: 60; top: 8px; left: 8px; width: auto; height: auto; clip: auto; padding: 10px 14px; background: var(--panel); border: 2px solid var(--accent); border-radius: var(--r-sm); }
 .actual-size .shot { width: var(--actual); max-width: none; } .actual-size .shot > img { width: 100%; max-width: none; max-height: none; } .actual-size { overflow: auto; align-items: flex-start; }
 .doc p a, .doc li a, .doc td a { text-decoration: underline; text-underline-offset: 2px; }
+
+/* States and element inspection */
+.state-summary { margin: 0; } .gap { color: var(--warn); }
+.state-problem:not(:empty) { border-left: 4px solid var(--bad); padding: 4px 0 4px 12px; margin: 12px 0; } .state-problem p { margin: 0 0 8px; max-width: 80ch; overflow-wrap: anywhere; }
+.state-strip { display: flex; gap: 8px; overflow-x: auto; padding: 12px 2px; margin: 4px 0 12px; scroll-snap-type: x proximity; }
+.state-strip button { flex: 0 0 148px; display: grid; gap: 2px; align-content: start; text-align: left; padding: 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); scroll-snap-align: start; }
+.state-strip button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.state-strip img, .state-strip .no-image { width: 100%; height: 84px; object-fit: cover; object-position: top; background: var(--canvas); border-radius: 4px; }
+.state-strip strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .state-strip small { color: var(--muted); } .state-strip [aria-current="true"] small { color: var(--ink); }
+.no-image { display: grid; place-content: center; text-align: center; color: var(--muted); font-size: 13px; padding: 8px; } .no-image.large { min-height: 220px; border: 1px dashed var(--line-2); border-radius: var(--r); font-size: 15px; }
+.state-view { display: grid; grid-template-columns: minmax(0, 8fr) minmax(300px, 5fr); gap: 24px; align-items: start; }
+.state-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; } .state-head h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
+.state-image { position: relative; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; line-height: 0; } .state-image > img { width: 100%; height: auto; display: block; } .state-image.picking { cursor: crosshair; }
+.state-image .hit { position: absolute; border: 1px solid #34489a; background: #34489a1a; pointer-events: none; } .state-image .hit.off { border-style: dashed; } .state-image .hit.chosen { border: 3px solid #f6bc62; outline: 2px solid #172238; background: transparent; z-index: 1; }
+.state-side { min-width: 0; } .state-side h3 { font-size: 15px; margin: 18px 0 6px; } .state-side h4 { font-size: 14px; margin: 14px 0 4px; } .state-actions { margin: 16px 0; }
+.changes { list-style: none; margin: 0; padding: 0; } .changes li { padding: 4px 0; overflow-wrap: anywhere; } .changes small { display: block; color: var(--muted); } .changes b { display: inline-block; min-width: 66px; font-size: 13px; } .changes .added b { color: var(--ok); } .changes .removed b { color: var(--bad); }
+.element-card { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 14px 16px; margin-bottom: 16px; } .element-card h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; } .element-card > p { margin: 2px 0 8px; }
+.levels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; } .levels > span { min-width: 88px; color: var(--muted); font-size: 13px; } .levels .btn { white-space: normal; text-align: left; } .levels .btn[aria-pressed="true"] { border-color: var(--accent); }
+.element-search { display: flex; flex-wrap: wrap; gap: 8px; } .element-search .field-search { flex: 1 1 200px; }
+.element-list { max-height: 420px; overflow: auto; } .element-list ul { list-style: none; margin: 0; padding: 0; } .element-list h4 { position: sticky; top: 0; background: var(--bg); padding: 4px 0; margin: 8px 0 0; }
+.element-row { display: flex; flex-wrap: wrap; gap: 2px 10px; width: 100%; padding: 7px 6px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; overflow-wrap: anywhere; } .element-row span { color: var(--muted); } .element-row em { font-style: normal; font-size: 12px; border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; } .element-row:hover, .element-row[aria-current] { background: var(--accent-soft); } .element-row[aria-current] span { color: var(--ink); }
+.screen-states { width: 100%; align-self: stretch; } .compare-runs { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+@media (max-width: 1080px) { .state-view { grid-template-columns: minmax(0, 1fr); } .state-view.inspecting .state-stage { position: static; } }
+@media (max-width: 820px) { .element-row { min-height: 44px; } .element-list { max-height: none; } .state-strip button { flex-basis: 128px; } }
+#journey-content, #journey-content > *, .state-view > *, .screen-states > * { min-width: 0; }
+#journey-content { display: grid; grid-template-columns: minmax(0, 1fr); }
+.state-strip { max-width: 100%; }
