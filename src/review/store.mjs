@@ -59,7 +59,19 @@ function withLock(dir, fn) {
       wait(15 + Math.random() * 25);
     }
   }
-  try { return fn(); } finally { try { if (fs.readFileSync(lock, 'utf8') === token) fs.rmSync(lock, { force: true }); } catch { /* already gone */ } }
+  try { return fn(); } finally {
+    // A contender reading the owner token can briefly prevent unlink on Windows.
+    // Check ownership again on every retry so a successor's lock stays intact.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        if (fs.readFileSync(lock, 'utf8') === token) fs.unlinkSync(lock);
+        break;
+      } catch (error) {
+        if (attempt >= 40 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) break;
+        wait(10);
+      }
+    }
+  }
 }
 
 function publish(file, text) {

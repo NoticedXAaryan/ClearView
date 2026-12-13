@@ -166,7 +166,13 @@ export async function runMcp(config, { input = process.stdin, output = process.s
   const resource = { uri: 'clearview://review/tasks', name: 'Review task updates', mimeType: 'application/json' };
   const file = path.join(config.review.dir, 'comments.json');
   const changed = () => send({ jsonrpc: '2.0', method: 'notifications/resources/updated', params: { uri: resource.uri } });
-  let subscribed = false;
+  // Take the baseline before acknowledging subscribe. An asynchronous first
+  // stat can otherwise swallow an edit made as soon as the client gets its reply.
+  const revision = () => {
+    const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+    return stat && `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+  };
+  let subscription;
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line.trim()) continue;
@@ -185,12 +191,18 @@ export async function runMcp(config, { input = process.stdin, output = process.s
           const tasks = listTasks(config.review.dir, { roles: rolesFor(config) }).map(({ id, owner, state, updatedAt }) => ({ id, owner, state, updatedAt }));
           reply({ contents: [{ uri: resource.uri, mimeType: resource.mimeType, text: JSON.stringify(tasks) }] });
         } else {
-          if (method === 'resources/subscribe' && !subscribed) {
-            fs.watchFile(file, { interval: 500, persistent: false }, changed);
-            subscribed = true;
-          } else if (method === 'resources/unsubscribe' && subscribed) {
-            fs.unwatchFile(file, changed);
-            subscribed = false;
+          if (method === 'resources/subscribe' && !subscription) {
+            let previous = revision();
+            subscription = setInterval(() => {
+              let current;
+              try { current = revision(); } catch { return; }
+              if (current === previous) return;
+              previous = current;
+              changed();
+            }, 500).unref();
+          } else if (method === 'resources/unsubscribe') {
+            clearInterval(subscription);
+            subscription = undefined;
           }
           reply({});
         }
@@ -208,5 +220,5 @@ export async function runMcp(config, { input = process.stdin, output = process.s
       } else fail(-32601, `Method not found: ${method}`);
     } catch (error) { fail(-32603, error.message); }
   }
-  if (subscribed) fs.unwatchFile(file, changed);
+  clearInterval(subscription);
 }

@@ -58,11 +58,16 @@ test('states, inspector, notes and links for one unchanged address', { skip: pro
 
   // Pointing at the icon selects the button that owns it, with the icon one step away.
   await page.getByRole('button', { name: 'Inspect element' }).click();
-  const image = page.locator('.state-image');
+  const image = page.locator('.state-image.picking img');
+  await image.evaluate((img) => img.decode());
+  await image.scrollIntoViewIfNeeded();
   const box = await image.boundingBox();
   const run = JSON.parse((await page.evaluate(() => JSON.stringify(Object.values(window.CLEARVIEW_STATES)[0]))));
   const third = run.observations[2], icon = run.sets[third.set].find((e) => e.role === 'graphic');
-  await page.mouse.click(box.x + ((icon.box[0] + 10) / third.imageBox.width) * box.width, box.y + ((icon.box[1] + 10) / third.imageBox.height) * box.height);
+  await image.click({ position: {
+    x: ((icon.box[0] + icon.box[2] / 2 - third.imageBox.x) / third.imageBox.width) * box.width,
+    y: ((icon.box[1] + icon.box[3] / 2 - third.imageBox.y) / third.imageBox.height) * box.height,
+  } });
   const card = page.locator('.element-card');
   await card.getByRole('heading', { name: 'Open Printer' }).waitFor();
   await card.getByRole('button', { name: 'icon', exact: true }).first().waitFor();

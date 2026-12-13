@@ -4,6 +4,9 @@ Newest first. Start an entry when you begin (what and why); close it when you fi
 
 ## 2026-12-13 — workspace and release
 
+- Reopened release checks after the Windows Node 24 runner resolved the Playwright CLI outside the checkout. Use the project's pnpm executable lookup on both runners.
+- Constrained narrow journey controls, waited for decoded inspector images, sampled the review revision before acknowledging subscriptions and retried transient Windows lock removal. Local CI passed all 135 tests with Chromium, Firefox and WebKit installed. Five additional claims suite runs passed.
+
 - Started a rendered UI review against the reference board, delivery audit and release checks.
 - Finished the Home queue and evidence layout, capture-time sorting, screen list and journey shortcuts. Checked light and dark themes at 1440, 390 and 320 px across the sample runs. Local CI passed (133 passed, Firefox and WebKit skipped). Installed the 0.3.0 archive in a fresh project and verified scan and summary. The public demo contains only bundled fixtures. Native device and assistive technology testing remain open.
 

@@ -6,6 +6,7 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 ## 0.3.0 — 2026-12-13
 
+- Fixed long journey selectors overflowing narrow screens and the first review edit occasionally being missed by subscribed agents.
 - Home keeps the work queue beside its evidence. Expand all findings and reviews in place. Recent screens now follow capture time.
 - Switch between grid and list in Screens, clear filters in one click and jump to the first failed check in Journeys.
 
