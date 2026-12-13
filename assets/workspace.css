@@ -196,7 +196,13 @@ body { font-family: system-ui, "Segoe UI", sans-serif; }
 .bar .context { color: var(--muted); }
 .bar .search-open { background: var(--bg); border-color: var(--line); }
 .btn.primary { border-color: #d99a39; font-weight: 650; }
-.page-inner { gap: 22px; }
+.page-inner { gap: 22px; grid-template-columns: minmax(0, 1fr); }
+.page-inner > *, .bar-actions { min-width: 0; }
+.bar-actions, .bar-actions > select, .page-inner > .tabs { max-width: 100%; }
+.bar-actions > select { min-width: 0; text-overflow: ellipsis; }
+@media (max-width: 585px) {
+  .bar-actions > select.btn { flex: 1 1 100%; }
+}
 .page-inner h2 { letter-spacing: -.025em; }
 .first-run { max-width: 650px; margin: clamp(8px,8vh,84px) auto 0; padding: clamp(20px,4vw,48px); border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
 .start-path { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; color: var(--muted); }
