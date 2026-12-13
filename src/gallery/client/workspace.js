@@ -167,8 +167,10 @@ window.ClearViewWorkspace = (cv) => {
   };
   function firstRun() {
     return [header('Home', D.project), workspacePage(h('section', { class: 'first-run' },
+      h('div', { class: 'start-path', 'aria-hidden': 'true' }, icon('map'), icon('arrow'), icon('search'), icon('arrow'), icon('tasks')),
       h('h2', {}, 'See what’s in this project'),
-      h('p', {}, 'Folder: ', h('strong', {}, D.project), '. Clear View reads files on this computer and sends nothing anywhere. Nothing in the project is run.'),
+      h('p', {}, 'Find the apps, services and shared packages in ', h('strong', {}, D.project), '. Follow a dependency to see which files and tests an edit could affect.'),
+      h('p', { class: 'muted' }, 'Scanning stays on this computer. It reads files without running your project.'),
       scan.running ? scanStatus() : h('div', { class: 'actions' },
         R.online ? h('button', { class: 'btn primary', 'data-focus': 'scan', onclick: startScan }, 'Scan project') : null,
         h('button', { class: R.online ? 'btn' : 'btn primary', onclick: () => { D.code = SAMPLE; snapshot = 'sample'; navigate('map', { mapTab: 'code', node: null }); } }, 'Explore a sample')),
@@ -183,7 +185,11 @@ window.ClearViewWorkspace = (cv) => {
       if (bad < 0 && !f.error) continue;
       const step = f.steps[Math.max(0, bad)];
       const check = step?.checks?.find((c) => c.outcome === 'failed');
-      rows.push({ key: 'flow-' + f.id, rank: f.mode === 'fixture' ? 1 : 0, name: f.name, why: check ? `${step.name}: ${check.detail}` : f.error, meta: [f.app, { fixture: 'sample data', imported: 'imported' }[f.mode] ?? 'live run', ago(f.capturedAt)], image: step?.file, action: 'Inspect step', open: () => navigate('flows', { flow: i, step: Math.max(0, bad), flowTab: 'evidence' }) });
+      const openStep = (step) => navigate('flows', { flow: i, step, flowTab: 'evidence', observation: null, element: null, request: 0 });
+      rows.push({ key: 'flow-' + f.id, rank: f.mode === 'fixture' ? 1 : 0, name: f.name,
+        why: check?.kind === 'state' && check.expected?.state ? `Expected “${check.expected.state}”. ${check.detail}` : check ? `${step.name}: ${check.detail}` : f.error,
+        meta: [f.app, { fixture: 'sample data', imported: 'imported' }[f.mode] ?? 'live run', ago(f.capturedAt)], image: step?.file, action: 'Inspect step',
+        steps: f.steps, failedAt: bad, openStep, open: () => openStep(Math.max(0, bad)) });
     }
     const expected = D.expected?.findings ?? {};
     // One row per screen: several symptoms of one broken page are one thing to look at. Console noise never leads.
@@ -197,7 +203,7 @@ window.ClearViewWorkspace = (cv) => {
       if (!s) continue;
       const first = perScreen.get(s.id);
       if (first) { first.others++; continue; }
-      const row = { others: 0, key: g.id, rank: g.severity === 'error' ? 1 : 3, name: s.name, why: `${title(g.kind)}: ${g.message}`, meta: [s.app, devName(e.device), g.affected > 1 ? `${g.affected} screens` : null, ago(g.lastSeen)], image: s.shots[e.device]?.file, action: 'Inspect finding', open: () => openScreen(s, { device: e.device, screenTab: 'checks' }) };
+      const row = { others: 0, key: g.id, rank: g.severity === 'error' ? 1 : 3, name: s.name, why: `${title(g.kind)}: ${g.message}`, meta: [s.app, devName(e.device), g.affected > 1 ? `${g.affected} screens` : null, ago(g.lastSeen)], image: s.shots[e.device]?.file, route: s.pattern || s.path, action: 'Inspect finding', open: () => openScreen(s, { device: e.device, screenTab: 'checks' }) };
       perScreen.set(s.id, row); rows.push(row);
     }
     for (const row of perScreen.values()) if (row.others) row.meta.push(`${plural(row.others, 'other finding')} here`);
@@ -208,22 +214,53 @@ window.ClearViewWorkspace = (cv) => {
     const captured = cv.screens.filter((s) => Object.values(s.shots).some((x) => x.file));
     if (!captured.length && !(M.flows ?? []).length && !D.code) return firstRun();
     const rows = workList();
-    const shown = rows.slice(0, 6);
+    const shown = S.showAllWork ? rows : rows.slice(0, 6);
     const selected = shown.find((r) => r.key === S.homeRow) ?? shown[0];
     const code = D.code;
     const checked = [captured.length && plural(captured.length, 'screen'), M.flows?.length && plural(M.flows.length, 'journey'), code && plural(code.totals.packages, 'package')].filter(Boolean);
-    const list = h('section', { class: 'home-work', 'aria-label': 'What needs attention' }, h('div', { class: 'section-head' }, h('h2', {}, rows.length ? 'Needs attention' : 'Nothing needs attention'), rows.length > shown.length ? h('button', { class: 'text-action', onclick: () => navigate('health') }, `View all ${rows.length}`) : null),
-      rows.length ? h('ul', { class: 'work-rows' }, shown.map((r) => h('li', { class: r === selected ? 'selected' : '' }, h('button', { class: 'work-row', 'data-focus': 'row-' + r.key, 'aria-pressed': String(r === selected), onclick: () => go({ homeRow: r.key }) }, h('strong', {}, r.name), h('span', {}, r.why), h('small', {}, r.meta.filter(Boolean).join(' · ')))))) : h('p', {}, checked.length ? `Checked ${checked.join(', ')}. ` : '', captured.length ? 'Anything not captured is still unknown.' : 'No screen has been captured yet.'));
-    const evidence = selected ? h('section', { class: 'home-evidence', 'aria-label': `Evidence for ${selected.name}` },
-      selected.image ? h('img', { src: selected.image, alt: `Saved screen for ${selected.name}` }) : h('p', { class: 'muted' }, 'No saved image for this item.'),
-      h('div', { class: 'home-evidence-foot' }, h('p', {}, selected.why), h('button', { class: 'btn primary', 'data-focus': 'home-action', onclick: selected.open }, selected.action, icon('arrow')))) : null;
+    const kind = (r) => r.rank === 2 ? 'Review' : r.key.startsWith('flow-') ? 'Journey' : 'Screen';
+    const list = h('section', { class: 'home-work', 'aria-label': 'What needs attention' },
+      h('div', { class: 'section-head' }, h('h2', {}, rows.length ? 'Needs attention' : 'No open findings',
+        rows.length ? h('span', { class: 'queue-count' }, rows.length) : null),
+      rows.length > 6 ? h('button', { class: 'text-action', 'data-focus': 'queue-size', 'aria-expanded': String(!!S.showAllWork),
+        onclick: () => go({ showAllWork: !S.showAllWork }) }, S.showAllWork ? 'Show fewer' : `View all ${rows.length}`) : null),
+      rows.length ? h('ul', { class: 'work-rows' }, shown.map((r) => h('li', { class: r === selected ? 'selected' : '' },
+        h('button', { class: 'work-row', 'data-focus': 'row-' + r.key, 'aria-pressed': String(r === selected), 'aria-controls': 'work-preview',
+          onclick: () => {
+            go({ homeRow: r.key });
+            if (matchMedia('(max-width: 900px)').matches) document.getElementById('work-preview')?.scrollIntoView({ block: 'nearest' });
+          } },
+        h('span', { class: 'work-icon rank-' + r.rank }, icon(r.rank === 2 ? 'tasks' : r.rank === 3 ? 'alert' : 'health')),
+        h('span', { class: 'work-copy' }, h('strong', {}, r.name), h('span', {}, r.why), h('small', {}, r.meta.filter(Boolean).join(' · '))),
+        icon('right'))))) : h('p', {}, checked.length ? `Saved evidence for ${checked.join(', ')}. ` : '', captured.length ? 'Uncaptured screens have not been checked.' : 'No screen has been captured yet.'));
+    if (selected?.steps?.length && shown.length <= 2) {
+      const start = Math.max(0, selected.failedAt - 3);
+      list.append(h('div', { class: 'queue-path' }, h('h3', {}, selected.steps.length > 4 ? 'Steps near the failure' : 'Journey steps'),
+        h('ol', {}, selected.steps.slice(start, start + 4).map((step, i) => {
+          const checks = step.checks ?? [];
+          const status = checks.some((c) => c.outcome === 'failed') ? 'Failed' : !checks.length ? 'Recorded' : checks.every((c) => c.outcome === 'passed') ? 'Passed' : 'Unavailable';
+          return h('li', {}, h('button', { onclick: () => selected.openStep(start + i) },
+            h('span', {}, String(start + i + 1)), h('strong', {}, step.name), h('small', { class: status.toLowerCase() }, status)));
+        }))));
+    }
+    const evidence = selected ? h('section', { id: 'work-preview', class: 'home-evidence', 'aria-label': `Evidence for ${selected.name}` },
+      h('div', { class: 'preview-heading' }, icon(selected.rank === 2 ? 'tasks' : selected.route ? 'desktop' : 'flows'),
+        h('strong', {}, selected.name), h('span', {}, selected.route || kind(selected))),
+      h('div', { class: 'preview-stage' }, selected.image ? h('img', { src: selected.image, alt: `Saved screen for ${selected.name}`,
+        onerror: (e) => e.currentTarget.replaceWith(h('p', {}, 'Saved image unavailable. Open the details to check the result.')) }) : h('p', {}, 'No saved image for this item.')),
+      h('div', { class: 'home-evidence-foot' }, h('p', { 'aria-live': 'polite' }, selected.why), h('button', { class: 'btn primary', 'data-focus': 'home-action', onclick: selected.open }, selected.action, icon('arrow')))) : null;
     const reviewed = R.comments.filter((c) => stateOf(c) === 'review').length;
     const link = (id, heading, detail, options = {}) => h('button', { class: 'workflow-link', onclick: () => navigate(id, options) }, h('span', { class: 'workflow-icon' }, icon(id)), h('span', {}, h('strong', {}, heading), h('small', {}, detail)), icon('right'));
     const workflow = h('nav', { class: 'workflow-links', 'aria-label': 'Testing workflow' },
       link('library', 'Inspect a screen', plural(captured.length, 'captured screen'), { filter: 'all', q: '' }), link('flows', 'Follow a journey', plural(M.flows?.length ?? 0, 'recorded journey')), link('tasks', 'Review changes', `${reviewed} ready to check`));
     const continueList = recent().slice(0, 3);
-    return [header('Home', D.project, captured.length ? h('button', { class: 'btn', onclick: () => navigate('library', { filter: 'all' }) }, 'Browse screens') : null),
-      workspacePage(scanStatus(),
+    const latest = (screen) => Math.max(0, ...Object.values(screen.shots).map((shot) => Date.parse(shot.capturedAt) || 0));
+    captured.sort((a, b) => latest(b) - latest(a));
+    return [header('Home', D.project, captured.length ? h('button', { class: 'btn', onclick: () => navigate('library', { filter: 'all', q: '' }) }, 'Browse screens') : null),
+      workspacePage(D.publicDemo ? h('p', { class: 'notice' }, 'Sample project · Explore a failed request or inspect a screen. Notes stay in this browser. ',
+        h('a', { href: 'https://github.com/NoticedXAaryan/ClearView/releases/latest', rel: 'noreferrer' }, 'Get Clear View')) : null,
+        h('div', { class: 'home-scope' },
+        h('span', {}, icon('map'), code ? `${plural(code.totals.packages, 'package')} · ${plural(code.counts.files, 'file')}` : D.project), scanStatus()),
         captured.length || rows.length ? h('div', { class: 'home-triage' + (evidence ? '' : ' single') }, list, evidence) : null,
         workflow,
         continueList.length ? h('section', {}, h('h2', {}, 'Continue where you left off'), h('div', { class: 'recent' }, continueList.map((x) => h('button', { class: 'result', onclick: () => openItem(x) }, h('strong', {}, x.name), h('span', { class: 'result-detail' }, KIND_GROUP[x.kind] ?? ''), place(x.at))))) : null,

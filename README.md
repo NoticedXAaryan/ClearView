@@ -2,7 +2,7 @@
 
 <h1 align="center">Clear View</h1>
 <p align="center"><strong>Test the whole journey. See where it breaks. Give your agent a fix you can verify.</strong></p>
-<p align="center"><a href="#try-the-demo">Try the demo</a> · <a href="docs/README.md">Documentation</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="LICENSE">MIT licence</a></p>
+<p align="center"><a href="https://noticedxaaryan.github.io/ClearView/">Open the live demo</a> · <a href="#try-the-demo">Run locally</a> · <a href="docs/README.md">Documentation</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="LICENSE">MIT licence</a></p>
 
 Clear View is a local testing and review workspace for web apps. Scan a folder to see its apps and connections, or start with a screen check or a recorded journey. Follow the user's steps, inspect the requests and checks behind each step, then send a specific fix to your coding agent and review the result. For a fixed display, use its native viewport. You can explore the demos without an AI account.
 
@@ -53,7 +53,7 @@ The answer names the control, the state it was pressed in, the failed request, w
 Start your app. In its project folder, install the release and its matching browser tooling, then capture your first review.
 
 ```sh
-pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.2.1/clear-view-0.2.1.tgz playwright@1.65.1
+pnpm add -D https://github.com/NoticedXAaryan/ClearView/releases/download/v0.3.0/clear-view-0.3.0.tgz playwright@1.65.1
 pnpm exec playwright install chromium
 pnpm exec clearview setup
 # Check the app URL in clearview.config.mjs.

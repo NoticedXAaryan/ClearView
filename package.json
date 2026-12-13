@@ -1,6 +1,6 @@
 {
   "name": "clear-view",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Test web journeys locally, inspect screen and request evidence, and review fixes from coding agents.",
   "type": "module",
   "license": "MIT",

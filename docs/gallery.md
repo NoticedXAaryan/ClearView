@@ -4,6 +4,8 @@ Open it with `clearview serve` (or `clearview up`). It runs at http://localhost:
 
 ## Home
 
+Select **View all** to expand a long queue without leaving Home. For a short queue, desktop users can open nearby journey steps directly from the preview. Recent screens are ordered by capture time. The [public demo](https://noticedxaaryan.github.io/ClearView/) uses synthetic examples and keeps notes in your browser.
+
 **Home** lists what needs attention, most urgent first: failed journeys, findings and fixes waiting for you. Select a row to see its saved screen, then use the button beside it. With nothing captured yet, Home offers **Scan project**. You can browse the source straight away and set up captures later.
 
 ## Search
@@ -15,6 +17,8 @@ Press `/` or choose **Search** on any page. It finds screens, routes, endpoints,
 **Apps and code** shows each app, service and library. Choose one to see what uses it, what an edit could affect, and what it needs to run. Solid facts and likely matches are labelled apart, and **Not known** lists the gaps. See [Understand a project](explore.md). The other tabs hold page links, infrastructure, settings and databases. In **Settings**, search a variable by name to see where it is declared and used. Drag diagrams to pan, then use the zoom buttons or Ctrl/⌘ + scroll. See [maps](maps.md).
 
 ## Screens
+
+Switch between **Grid view** for visual comparison and **List view** for scanning many routes. The view choice stays in this browser. When a search returns no matches, **Clear filters** resets the search and status together.
 
 - **Screens** is a searchable screenshot library. Filter by **Needs review** or **With notes**. Open a screen to use **Capture**, **Compare** or **Checks**. Use the sidebar to move to another page.
 - In **Capture**, choose a device and click **Capture screen** if it has no saved image. The gallery checks and saves that viewport. Named presets include MacBooks, iPhone, Galaxy, Pixel, foldables and tablets. They emulate viewport and input settings in the capture browser.
@@ -38,6 +42,8 @@ Press `/` or choose **Search** on any page. It finds screens, routes, endpoints,
 Each note shows its number, who owns it, its type and its state. Buttons: **Mark done**, **Reply**, delete. Notes in "Ready to check" show **Looks good** and **Not yet**.
 
 ## Journeys
+
+Choose **First failure** to open the evidence for the earliest failed check. The filmstrip shows check outcomes for each recorded step.
 
 In the served gallery, **Ready to run** lists configured journeys awaiting their first recording. Choose **Run journey** on a recorded journey to run it again. Clear View replaces the previous recording and opens the first failed check, or the first step if all checks succeeded.
 

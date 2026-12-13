@@ -150,6 +150,12 @@ test('basic example: capture, flows, map, audit and gallery', { skip: process.en
       await page.getByRole('tab', { name: 'Checks', selected: true }).waitFor();
       await page.getByRole('button', { name: 'Home', exact: true }).click();
       await page.getByRole('button', { name: 'Browse screens', exact: true }).click();
+      await page.getByRole('button', { name: 'List view', exact: true }).click();
+      await page.locator('.screen-list .screen-tile').first().waitFor();
+      await page.getByRole('searchbox', { name: 'Find a screen' }).fill('no-matching-page-123');
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+      await page.locator('.screen-list .screen-tile').first().waitFor();
+      await page.getByRole('button', { name: 'Grid view', exact: true }).click();
       await page.getByRole('searchbox', { name: 'Find a screen' }).fill('Pricing');
       await page.getByRole('button', { name: /Pricing.*Captured/ }).click();
       const captureTab = page.getByRole('tab', { name: 'Capture' });

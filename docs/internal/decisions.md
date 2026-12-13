@@ -115,3 +115,7 @@ Linking paused a server for 609 ms at 10,000 files and 2.3 s at 50,000. Servers 
 ## 028 — Separate live checks from retained observations
 
 A recording limit can leave the newest stored observation behind the visible page. Evaluate state expectations against live markers and labels. Leave a step unlinked when its observation was omitted. Browser instance and action IDs now include a document-local random prefix so reused counters cannot join different frames or navigations. The prefix stays out of logical state signatures. Normalizer version 2 reflects the change to label-sensitive signatures.
+
+## 029 — Keep related evidence together
+
+The mixed Home queue expands in place because Health does not contain every task or journey. The stage and detail action stay with the selected row. Dense screen lists and the first-failure shortcut reduce navigation for large projects. The public sample uses an isolated static gallery with synthetic recordings. Real project data stays local.

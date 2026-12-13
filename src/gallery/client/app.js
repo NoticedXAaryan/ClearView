@@ -49,6 +49,7 @@
 
   async function loadReview() {
     try {
+      if (D.publicDemo) throw new Error('Static demo');
       const r = await fetch('api/review', { cache: 'no-store' });
       if (!r.ok) throw new Error();
       R.comments = (await r.json()).comments; R.online = true;
@@ -315,19 +316,24 @@
         h('span', { class: `screen-status ${finding ? 'attention' : ''}` }, finding ? title(finding.kind) : shot?.file ? 'Captured' : 'No image')));
   }
   function viewLibrary() {
-    const results = h('div', { class: 'screen-grid' });
+    const compact = store.get('screen-layout', 'grid') === 'list';
+    const results = h('div', { class: compact ? 'screen-grid screen-list' : 'screen-grid' });
     const count = h('span', { class: 'muted', role: 'status' });
     const update = () => {
       const list = visible();
       count.textContent = plural(list.length, 'screen');
-      results.replaceChildren(...(list.length ? list.map(screenTile) : [h('p', { class: 'empty' }, screens.length ? 'No screens match these filters.' : 'No screen has been captured yet. Run clearview up, or explore the source first.')]));
+      results.replaceChildren(...(list.length ? list.map(screenTile) : [h('p', { class: 'empty' }, screens.length ? 'No screens match these filters. ' : 'No screen has been captured yet. Run clearview up, or explore the source first.',
+        screens.length ? h('button', { class: 'text-action', onclick: () => go({ q: '', filter: 'all' }) }, 'Clear filters') : null)]));
     };
     update();
     const toolbar = h('div', { class: 'library-toolbar' },
       h('label', { class: 'field-search' }, icon('search'), h('span', { class: 'sr-only' }, 'Find a screen'),
         h('input', { type: 'search', value: S.q, placeholder: 'Find a screen', oninput: (e) => { S.q = e.target.value; update(); } })),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Filter screens' }, [['all', 'All'], ['problems', 'Needs review'], ['notes', 'With notes']].map(([id, label]) =>
-        h('button', { 'data-focus': 'library-filter-' + id, 'aria-pressed': String(S.filter === id), onclick: () => go({ filter: id }) }, label))), count);
+        h('button', { 'data-focus': 'library-filter-' + id, 'aria-pressed': String(S.filter === id), onclick: () => go({ filter: id }) }, label))), count,
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Screen layout' }, ['grid', 'list'].map((layout) =>
+        h('button', { 'data-focus': 'layout-' + layout, 'aria-label': layout === 'list' ? 'List view' : 'Grid view', 'aria-pressed': String(compact === (layout === 'list')),
+          onclick: () => { store.set('screen-layout', layout); render(); } }, icon(layout === 'list' ? 'tasks' : 'overview')))));
     return [header('Screens'), workspacePage(toolbar, results, W.statesPanel())];
   }
 
@@ -901,10 +907,12 @@
     const checks = f.steps.flatMap((step) => step.checks ?? []);
     const failed = checks.filter((check) => check.outcome === 'failed').length;
     const unavailable = checks.filter((check) => check.outcome === 'unavailable').length;
+    const firstFailure = f.steps.findIndex((s) => s.checks?.some((c) => c.outcome === 'failed'));
     inner.append(h('section', { class: 'card journey-summary' },
       h('div', { class: 'journey-run-meta' }, h('span', { class: 'kind' }, f.mode === 'imported' ? 'Imported, not run by Clear View' : f.mode === 'fixture' ? 'Sample data, not the live service' : f.mode === 'live' ? 'Live app' : 'Recorded run'),
         h('span', {}, plural(f.steps.length, 'step')), Number.isFinite(f.durationSec) ? h('span', {}, `${f.durationSec} s`) : null,
-        checks.length ? h('span', {}, [plural(checks.length, 'check'), failed ? `${failed} failed` : null, unavailable ? `${unavailable} unavailable` : null].filter(Boolean).join(' · ')) : null),
+        checks.length ? h('span', {}, [plural(checks.length, 'check'), failed ? `${failed} failed` : null, unavailable ? `${unavailable} unavailable` : null].filter(Boolean).join(' · ')) : null,
+        firstFailure >= 0 ? h('button', { class: 'failure-jump', 'data-focus': 'first-failure', onclick: () => go({ step: firstFailure, request: 0, flowTab: 'evidence', observation: null, element: null }) }, icon('alert'), `First failure · Step ${firstFailure + 1}`, icon('arrow')) : null),
       !f.steps.length ? null : h('h2', {}, f.steps.length > 1 ? [f.steps[0].name, ' → ', f.steps.at(-1).name] : f.steps[0]?.name ?? 'No steps captured'),
       f.description ? h('p', { class: 'sub' }, f.description) : null,
       f.videoNote ? h('p', { class: 'sub' }, f.videoNote) : null, f.states && S.flowTab !== 'states' ? h('div', {}, h('button', { class: 'btn', 'data-focus': 'open-states', onclick: () => go({ flowTab: 'states', observation: st?.observation ?? null }) }, `See ${plural(f.states.states, 'state')}`)) : null));
@@ -926,7 +934,9 @@
     inner.append(tabs('Journey view', [['recording', 'Recording'], ['requests', 'Requests'], ['states', 'States'], ['evidence', 'Evidence'], ['runs', 'Outline and runs']], S.flowTab, 'journey-content', (flowTab) => go({ flowTab })));
     if (S.flowTab !== 'states') inner.append(h('div', { class: 'film', role: 'group', 'aria-label': 'Journey steps' }, f.steps.map((s, i) => h('button', {
       'aria-current': String(i === S.step), 'data-focus': 'step-' + i, onclick: () => go({ step: i, request: 0, observation: null, element: null }),
-    }, s.file ? h('img', { src: s.file, alt: '', loading: 'lazy' }) : null, h('span', {}, `${s.n}. ${s.name}`)))));
+    }, s.file ? h('img', { src: s.file, alt: '', loading: 'lazy' }) : null, h('span', {}, `${s.n}. ${s.name}`),
+    s.checks?.length ? h('small', { class: 'step-outcome', 'aria-hidden': 'true' },
+      s.checks.some((c) => c.outcome === 'failed') ? 'Check failed' : s.checks.every((c) => c.outcome === 'passed') ? 'Checks passed' : 'Check unavailable') : null))));
     inner.append(h('div', { id: 'journey-content', role: 'tabpanel', 'aria-labelledby': `journey-content-${S.flowTab}` },
       S.flowTab === 'states' ? journeyStates(f) : S.flowTab === 'evidence' ? (st ? h('div', { class: 'evidence-tab' }, W.evidenceView(f, st), h('div', { class: 'flow' }, right)) : h('p', {}, 'No step was recorded.')) : S.flowTab === 'runs' ? W.runsPanel(f) : S.flowTab === 'requests' ? h('div', { class: 'flow trace-flow' }, journeyRequests(st), right)
         : h('div', { class: f.video ? 'flow' : '' }, left, right)));

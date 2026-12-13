@@ -4,6 +4,11 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-13
+
+- Home keeps the work queue beside its evidence. Expand all findings and reviews in place. Recent screens now follow capture time.
+- Switch between grid and list in Screens, clear filters in one click and jump to the first failed check in Journeys.
+
 - Fixed masked headings and SVG titles appearing in state labels. State checks now use live evidence after recording limits. Embedded controls retain separate identities across frames and reloads, and label changes update the inspector.
 
 - Added state recording: `flows --observe`, `capture --observe` and `observe` in the config keep every state behind one address, with its controls, images and what led to it. See [docs/states.md](docs/states.md).

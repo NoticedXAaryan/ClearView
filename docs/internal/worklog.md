@@ -2,6 +2,11 @@
 
 Newest first. Start an entry when you begin (what and why); close it when you finish (what changed, how it was verified, what is left).
 
+## 2026-12-13 — workspace and release
+
+- Started a rendered UI review against the reference board, delivery audit and release checks.
+- Finished the Home queue and evidence layout, capture-time sorting, screen list and journey shortcuts. Checked light and dark themes at 1440, 390 and 320 px across the sample runs. Local CI passed (133 passed, Firefox and WebKit skipped). Installed the 0.3.0 archive in a fresh project and verified scan and summary. The public demo contains only bundled fixtures. Native device and assistive technology testing remain open.
+
 ## 2026-12-13 — recorder corrections
 
 - Started fixing masked labels, live state checks at recording limits, frame identity and label-only updates.
