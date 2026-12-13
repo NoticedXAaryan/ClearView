@@ -111,3 +111,7 @@ Linking paused a server for 609 ms at 10,000 files and 2.3 s at 50,000. Servers 
 ## 027 — React and Vue for tests only
 
 `react`, `react-dom` and `vue` (MIT) are development dependencies. They prove hydration, portals and source hints against the real libraries. Nothing is added to the published package.
+
+## 028 — Separate live checks from retained observations
+
+A recording limit can leave the newest stored observation behind the visible page. Evaluate state expectations against live markers and labels. Leave a step unlinked when its observation was omitted. Browser instance and action IDs now include a document-local random prefix so reused counters cannot join different frames or navigations. The prefix stays out of logical state signatures. Normalizer version 2 reflects the change to label-sensitive signatures.

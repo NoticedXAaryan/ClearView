@@ -32,6 +32,69 @@ async function observe(body, script, act = async () => {}, { observe: options = 
 }
 const collapse = (list) => list.filter((x, i) => x !== list[i - 1]);
 
+test('derived dialog and icon labels respect masked descendants', { skip }, async () => {
+  const r = await observe('<div role="dialog"><h2 class="private">Synthetic Violet</h2><button>Next<svg><title class="private">Synthetic Amber</title></svg></button></div>', '', undefined, { mask: ['.private'], observe: { images: false } });
+  assert.doesNotMatch(JSON.stringify(r.run), /Synthetic Violet|Synthetic Amber/i);
+  assert.ok(r.last().some((e) => e.name === 'Next'));
+});
+
+test('state checks stay live when no more observations can be saved', { skip }, async () => {
+  const r = await observe('<main data-cv-state="waiting">Ready</main>', '', async ({ page, step }) => {
+    await step('First');
+    await page.locator('main').evaluate((el) => { el.dataset.cvState = 'finished'; });
+    await step('Second', { expect: [{ state: 'waiting', withinMs: 150 }, { state: 'finished', withinMs: 150 }] });
+  }, { observe: { maxObservations: 1, images: false } });
+  assert.deepEqual(r.flow.steps[1].checks.map((c) => c.outcome), ['failed', 'passed']);
+  assert.equal(r.flow.steps[1].observation, undefined);
+  assert.equal(r.run.observations.length, 1);
+});
+
+test('a label-only edit updates a keyed icon without a forced checkpoint', { skip }, async () => {
+  const r = await observe('<button data-cv-key="action" aria-label="Start"></button>', '', async ({ page, step }) => {
+    await step('Initial');
+    await page.locator('button').evaluate((el) => el.setAttribute('aria-label', 'Finish'));
+    await step('Renamed');
+  }, { observe: { images: false } });
+  const button = (n) => r.find(n, (e) => e.key === 'action');
+  assert.equal(button(1).name, 'Start');
+  assert.equal(r.last().find((e) => e.id === button(1).id).name, 'Finish');
+});
+
+test('state checks remain live after the element data budget is exhausted', { skip }, async () => {
+  const buttons = Array.from({ length: 600 }, (_, n) => `<button>Choice ${n}</button>`).join('');
+  const r = await observe(`<main data-cv-state="waiting">${buttons}</main>`, '', async ({ page, step }) => {
+    await step('First');
+    await page.locator('main').evaluate((el) => { el.dataset.cvState = 'finished'; });
+    await step('Second', { expect: [{ state: 'finished', withinMs: 250 }] });
+  }, { observe: { maxBytes: 100000, images: false } });
+  assert.ok(r.run.limits.omitted > 0);
+  assert.equal(r.flow.steps[1].checks[0].outcome, 'passed');
+  assert.equal(r.flow.steps[1].observation, undefined);
+});
+
+test('identical embedded controls keep distinct action paths across frames and reloads', { skip }, async () => {
+  const r = await observe('<iframe src="/inner"></iframe><iframe src="/inner"></iframe>', '', async ({ page, step }) => {
+    const frame = page.frameLocator('iframe').nth(1);
+    await frame.getByRole('button').waitFor();
+    await step('Initial');
+    await frame.getByRole('button').click();
+    await step('Clicked');
+    await page.frames()[2].goto('http://localhost:49998/inner');
+    await frame.getByRole('button').click();
+    await step('Again');
+  }, { observe: { images: false }, fixtures: [{ path: '/inner', contentType: 'text/html', body: html('<button onclick="this.disabled=true">Continue</button>') }] });
+  const buttons = r.at(r.flow.steps[0].observation).filter((e) => e.name === 'Continue');
+  assert.equal(buttons.length, 2);
+  assert.notEqual(buttons[0].uid, buttons[1].uid);
+  assert.ok(buttons.every((button) => /^[\w:]{1,60}$/.test(button.uid)), 'instance IDs can anchor notes');
+  const clicks = r.run.actions.filter((a) => a.type === 'click');
+  assert.equal(clicks.length, 2);
+  assert.notEqual(clicks[0].id, clicks[1].id);
+  assert.notEqual(clicks[0].path[0], clicks[1].path[0]);
+  assert.ok(r.at(r.flow.steps[1].observation).some((e) => e.uid === clicks[0].path[0] && e.flags.disabled));
+  assert.ok(clicks.every((a) => !a.id.includes('http')));
+});
+
 test('the service desk shows every declared state at one address, and keeps both visits', { skip, timeout: 60000 }, async () => {
   const truth = JSON.parse(fs.readFileSync('examples/service-desk/expected-states.json', 'utf8'));
   const config = await loadConfig('examples/service-desk/clearview.config.mjs');

@@ -67,7 +67,13 @@ Without any markers, states are told apart by their visible controls, headings a
 
 An image is kept only if the page showed the same state before and after it was taken. A very short state can be recorded without an image, and says so.
 
+State expectations read the live page even after an observation or data limit is reached. A step without a saved observation does not link to the last recorded state. If Clear View cannot inspect the current page, the check is marked unavailable.
+
+An accessible label change can create a new observation without replacing the control. Controls inside separate frames and reloaded documents have separate instance IDs. Older recordings are still readable. Record both sides again with the same version before comparing state IDs across the update.
+
 ## Privacy
+
+Masked headings and SVG titles are excluded from derived dialog and icon names. Existing recordings are unchanged. If a previous run included sensitive headings, review its saved metadata before sharing it and make a fresh recording.
 
 Typed values, keystrokes and page HTML are never saved. Regions in `capture.mask` are covered in images, and their text, keys and names are left out of the record. Address values that look like tokens are removed. Names and keys outside covered regions are saved, so cover any region that shows personal details.
 

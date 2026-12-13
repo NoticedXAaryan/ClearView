@@ -2,6 +2,16 @@
 
 Newest first. Start an entry when you begin (what and why); close it when you finish (what changed, how it was verified, what is left).
 
+## 2026-12-13 — recorder corrections
+
+- Started fixing masked labels, live state checks at recording limits, frame identity and label-only updates.
+- Fixed all four cases and added five browser regressions, including both observation and byte limits. Document-local instance IDs separate identical frames and reloads. Updated the normalizer and documentation. Full CI passed with 133 tests passed and two optional browser tests skipped.
+
+## 2026-12-13 — state capture review
+
+- Started independent verification of state identity, evidence quality and the earlier reliability fixes.
+- Confirmed earlier search, impact freshness, budget and missing-request fixes. Reproduced masked dialog labels in state metadata, a stale assertion after the observation limit, ambiguous frame identities and missed label-only changes. No application code changed. A mobile journey timed out on the first combined run, passed alone, and the full CI retry passed with 128 tests passed and 2 skipped.
+
 ## 2026-12-13 — states behind one address
 
 - Fixed the reliability findings from the review first, each with a test that failed before the fix. Then added state recording, the element inspector, transitions, diagnosis, comparison, browser engines, attach, screen imports and a compatibility list. See decisions 023 to 027.

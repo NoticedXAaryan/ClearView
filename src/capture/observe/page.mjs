@@ -11,12 +11,15 @@ export function pageObserver(o) {
     return;
   }
   if (window.__cv || !o.origins.includes(location.origin)) return;
-  const emit = (message) => { try { window.__cvEmit(JSON.stringify(message)); } catch { /* the runner has gone */ } };
+  const emit = (message) => { try { window.__cvEmit(JSON.stringify({ ...message, document: doc })); } catch { /* the runner has gone */ } };
+  // Local DOM counters restart on every navigation and inside each iframe.
+  // This prefix is only for instances and actions, never for cross-run keys.
+  const doc = crypto.getRandomValues(new Uint32Array(2)).join('_');
   const uids = new WeakMap();
   let nextUid = 1, sequence = 0, lastSignature = null, lastMarkers = null, timer = 0, cost = 1, pending = null;
   let clean = false; // nothing has changed since the page was last read
   let acting = null, lastAction = null, actionId = 0, sent = 0, omitted = 0;
-  const uid = (el) => { if (!uids.has(el)) uids.set(el, nextUid++); return uids.get(el); };
+  const uid = (el) => { if (!uids.has(el)) uids.set(el, `${doc}:${nextUid++}`); return uids.get(el); };
   const parentOf = (el) => el.parentElement ?? (el.getRootNode()?.host ?? null);
   const closest = (el, selector) => { for (let n = el; n; n = n.getRootNode()?.host ?? null) { const hit = n.closest?.(selector); if (hit) return hit; } return null; };
   const matches = (el, list) => list.some((s) => { try { return !!closest(el, s); } catch { return true; } });
@@ -49,6 +52,7 @@ export function pageObserver(o) {
   const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   /** Visible text without field values or covered regions. */
   function textOf(el) {
+    if (!el || matches(el, o.masks)) return '';
     if (el.childElementCount === 0) return squash(el.textContent);
     let out = '';
     const walk = (n, depth) => { for (const c of n.childNodes) { if (out.length > 200 || depth > 12) return; if (c.nodeType === 3) out += c.data; else if (c.nodeType === 1 && !/^(SCRIPT|STYLE|TEXTAREA|SELECT|INPUT|TEMPLATE)$/.test(c.tagName) && !matches(c, o.masks) && c.getAttribute('aria-hidden') !== 'true') { out += ' '; walk(c, depth + 1); } } };
@@ -63,7 +67,7 @@ export function pageObserver(o) {
     if (el.labels?.length) { const t = squash([...el.labels].filter((l) => !matches(l, o.masks)).map(textOf).join(' ')); if (t) return [t, 'label']; }
     if (el.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes(el.type)) return [squash(el.value) || el.type, 'text'];
     if (el.tagName === 'IMG') return [squash(el.getAttribute('alt')), 'alt'];
-    if (el.tagName.toUpperCase() === 'SVG') return [squash(el.querySelector('title')?.textContent), 'title'];
+    if (el.tagName.toUpperCase() === 'SVG') return [textOf(el.querySelector('title')), 'title'];
     if (['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider', 'file', 'color'].includes(role)) return [squash(el.getAttribute('placeholder') || el.getAttribute('title')), 'hint'];
     if (REGION.has(role) || ['table', 'item', 'canvas', 'video', 'audio', 'frame', 'embedded'].includes(role)) return [squash(el.getAttribute('title')) || (role === 'dialog' || role === 'alertdialog' ? textOf(el.querySelector('h1,h2,h3,h4,[role=heading]') ?? document.createElement('i')) : ''), 'title'];
     return [textOf(el) || squash(el.getAttribute('title')), 'text'];
@@ -137,9 +141,9 @@ export function pageObserver(o) {
           next.region = role.includes('dialog') ? `dialog:${own}` : own;
           if (role.includes('dialog')) dialogs.push({ region: next.region, name });
         }
-        const weight = { status: 1, alert: 1 }[role];
+        const trackName = INTERACTIVE.has(role) || ['heading', 'status', 'alert', 'dialog', 'alertdialog', 'img'].includes(role);
         const progress = role === 'progressbar' || role === 'meter' ? (Number(el.getAttribute('aria-valuenow') ?? el.value) >= Number(el.getAttribute('aria-valuemax') ?? el.max ?? 100) ? 'complete' : 'running') : '';
-        if (role !== 'graphic' && role !== 'item' && role !== 'label' && role !== 'timer') token(next.region, [role, key ? '@' + key[0] : ctx.row || next.row ? 'row' : digits(name), progress, ...['disabled', 'checked', 'expanded', 'selected', 'pressed', 'invalid'].map((k) => (f[k] === undefined || (k === 'disabled' && !f[k]) ? '' : `${k}:${f[k]}`)), weight && key ? digits(name) : ''].join('|'));
+        if (role !== 'graphic' && role !== 'item' && role !== 'label' && role !== 'timer') token(next.region, [role, key ? '@' + key[0] : ctx.row || next.row ? 'row' : digits(name), progress, ...['disabled', 'checked', 'expanded', 'selected', 'pressed', 'invalid'].map((k) => (f[k] === undefined || (k === 'disabled' && !f[k]) ? '' : `${k}:${f[k]}`)), trackName && key ? digits(name) : ''].join('|'));
         if (full) {
           const r = el.getBoundingClientRect();
           const inside = r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
@@ -238,7 +242,12 @@ export function pageObserver(o) {
       }
       soon('page changed');
     });
-    const options = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'disabled', 'open', 'checked', 'role', 'data-cv-state', 'aria-expanded', 'aria-selected', 'aria-pressed', 'aria-checked', 'aria-disabled', 'aria-hidden', 'aria-current', 'aria-invalid', 'aria-busy', 'aria-valuenow', 'inert', ...o.keys] };
+    const options = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [
+      'class', 'style', 'hidden', 'disabled', 'open', 'checked', 'role', 'data-cv-state',
+      'aria-expanded', 'aria-selected', 'aria-pressed', 'aria-checked', 'aria-disabled', 'aria-hidden',
+      'aria-current', 'aria-invalid', 'aria-busy', 'aria-valuenow', 'inert', 'aria-label', 'aria-labelledby',
+      'title', 'alt', 'placeholder', 'id', 'for', 'data-cv-region', ...o.keys, ...o.itemKeys,
+    ] };
     observer.observe(document, options);
     const watchShadow = (root) => { const nodes = [root, ...(root.querySelectorAll?.('*') ?? [])]; if (nodes.length > 5000) nodes.length = 5000; for (const n of nodes) if (n.shadowRoot && !uids.has(n.shadowRoot)) { uids.set(n.shadowRoot, 0); observer.observe(n.shadowRoot, options); watchShadow(n.shadowRoot); } };
     watchShadow(document.documentElement);
@@ -253,7 +262,7 @@ export function pageObserver(o) {
     const toggled = type === 'click' && target?.tagName === 'INPUT' && /^(checkbox|radio)$/.test(target.type); // already switched when the event arrives
     if (timer && !acting && !toggled) { clearTimeout(timer); look('page changed'); }
     const path = []; for (let n = target; n && path.length < 8; n = parentOf(n)) if (n.nodeType === 1) path.push(uid(n));
-    const action = { id: ++actionId, type, path, t: performance.now(), wall: performance.timeOrigin + performance.now(), ...extra };
+    const action = { id: `${doc}:${++actionId}`, type, path, t: performance.now(), wall: performance.timeOrigin + performance.now(), ...extra };
     acting = lastAction = action;
     emit({ kind: 'action', ...action });
     setTimeout(() => { if (acting === action) acting = null; }, 0);
@@ -266,6 +275,13 @@ export function pageObserver(o) {
   // Only keys that operate controls. Typed characters are never noted.
   addEventListener('keydown', (e) => { if (['Enter', 'Escape', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) act('key', origin(e), { key: e.key === ' ' ? 'Space' : e.key }); }, true);
   window.__cv = { 
+    // Assertions must still inspect the live page after recording stops.
+    live: () => {
+      const r = read(true);
+      const heading = r.elements.find((e) => e.role === 'heading' && !e.covered);
+      const status = r.elements.find((e) => ['status', 'alert'].includes(e.role) && !e.covered && e.name);
+      return { markers: r.markers, title: r.dialogs.at(-1)?.name || heading?.name || status?.name, capped: r.counts.capped };
+    },
     // A page that is slow to read is not read again when nothing has been reported as changed.
     signature: () => (clean && cost > 10 ? lastSignature : read(false).signature),
     look: (reason) => { clearTimeout(timer); look(reason ?? 'checkpoint', true); return lastSignature; }, flush: () => { if (timer) { clearTimeout(timer); look('page changed'); } return lastSignature; }, cost: () => cost };

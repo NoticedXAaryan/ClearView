@@ -39,6 +39,8 @@ This works in any folder before setup. It reads files locally and runs nothing f
 
 ## See every state behind one address
 
+State checks inspect the live page even after the recording fills up. A step can pass without a saved observation. See [State recording](docs/states.md) for limits, masking and how to compare runs.
+
 ```bash
 node bin/clearview.mjs flows --observe --flow "Fail and retry" --scenario busy -c examples/service-desk/clearview.config.mjs
 node bin/clearview.mjs project diagnose fail-and-retry--busy --query continue -c examples/service-desk/clearview.config.mjs

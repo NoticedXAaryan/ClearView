@@ -9,7 +9,7 @@ import { safeText, safeUrl } from '../privacy.mjs';
 import { writeText } from '../../util/common.mjs';
 
 /** Raise when the meaning of a state or element ID changes. Older runs stay readable and are not compared by ID. */
-export const NORMALIZER = 1;
+export const NORMALIZER = 2;
 export const STATE_SCHEMA = 1;
 const hash = (v, n = 12) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex').slice(0, n);
 const DEFAULTS = { keys: ['data-cv-key', 'data-testid', 'data-test', 'data-test-id'], itemKeys: ['data-cv-item'], ignore: [], include: [], markers: true, quiet: 60, maxWait: 250, maxNodes: 20000, maxObservations: 200, maxImages: 80, maxElements: 600, maxBytes: 8 * 1024 * 1024, images: true, readyMs: 5000 };
@@ -31,6 +31,7 @@ export function observeOptions(value) {
 const ORDER = { dialog: 0, alertdialog: 0, alert: 1, status: 1, heading: 2 };
 const INTERACTIVE = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'slider', 'spinbutton', 'switch', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'treeitem', 'file', 'color', 'custom']);
 const safeKey = (v) => (v == null ? null : /^[\w@.:/ -]{1,80}$/.test(v) && safeText(v, 80) === v.replace(/\s+/g, ' ').trim() ? v : null);
+const markerNames = (markers) => markers.map((x) => safeKey(x.slice(x.indexOf('=') + 1)) ?? 'private');
 
 /**
  * Give each control the strongest identity its own evidence supports:
@@ -79,46 +80,55 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
     await context.exposeBinding('__cvEmit', (source, text) => hub.current.receive(source, text));
     await context.addInitScript(pageObserver, script);
     // Pages opened by the app keep their own timeline. They are not assumed to follow from a particular click.
-    context.on('page', (page) => hub.current.page(page));
+    const watchPage = (page) => {
+      hub.current.page(page);
+      // Some engines only run the init script in the iframe's initial blank document.
+      // Recheck on navigation. pageObserver is idempotent and enforces the origin list.
+      page.on('framenavigated', (frame) => {
+        if (frame !== page.mainFrame()) frame.evaluate(pageObserver, script).catch(() => {});
+      });
+    };
+    context.on('page', watchPage);
     // When joining an app that is already open, its current pages are read too.
-    for (const page of context.pages()) { timeline(page, label ?? 'window'); for (const frame of page.frames()) await frame.evaluate(pageObserver, script).catch(() => {}); }
+    for (const page of context.pages()) { watchPage(page); for (const frame of page.frames()) await frame.evaluate(pageObserver, script).catch(() => {}); }
   }
   function receive({ page, frame }, text, label) {
-    if (text.length > 4 * 1024 * 1024) { omitted++; return; }
-    let m; try { m = JSON.parse(text); } catch { return; }
     const line = timeline(page, label);
-    if (m.kind === 'omitted') { omitted = Math.max(omitted, m.omitted); return; }
-    const child = frame !== page.mainFrame();
-    if (m.kind === 'action') { actions.push({ id: `${line.id}/${child ? frame.url() : ''}/${m.id}`, context: line.id, type: m.type, ...(m.key ? { key: m.key } : {}), path: m.path.map((u) => `${child ? 'f:' : ''}${u}`), at: at(m.wall), seen: false }); return; }
+    if (text.length > 4 * 1024 * 1024) { omitted++; line.incomplete = true; return; }
+    let m; try { m = JSON.parse(text); } catch { return; }
+    if (m.kind === 'omitted') { omitted = Math.max(omitted, m.omitted); line.incomplete = true; return; }
+    if (m.kind === 'action') { actions.push({ id: `${line.id}/${m.id}`, context: line.id, type: m.type, ...(m.key ? { key: m.key } : {}), path: m.path, at: at(m.wall), seen: false }); return; }
     if (m.kind !== 'observation') return;
-    if (bytes > o.maxBytes || observations.length >= o.maxObservations) { omitted++; return; }
+    if (bytes >= o.maxBytes || observations.length >= o.maxObservations) { omitted++; line.incomplete = true; return; }
     line.frames.set(frame, m);
     for (const f of line.frames.keys()) if (f.isDetached()) line.frames.delete(f);
     const main = line.frames.get(page.mainFrame());
     if (!main) return; // a child frame reported before its page; the page's own report will include it
-    record(line, main, m, child);
+    record(line, main, m);
   }
-  function record(line, main, m, child) {
+  function record(line, main, m) {
     const frames = [...line.frames].filter(([f]) => f !== line.page.mainFrame());
     const surface = new URL(main.url).pathname;
     const markers = [...main.markers, ...frames.flatMap(([, f]) => f.markers.map((x) => 'frame:' + x))];
     const dialogs = [...main.dialogs, ...frames.flatMap(([, f]) => f.dialogs)];
     const regions = { ...Object.fromEntries(Object.entries(main.regions).map(([k, v]) => [k, hash(v)])), ...Object.fromEntries(frames.flatMap(([, f], i) => Object.entries(f.regions).map(([k, v]) => [`frame${i + 1}:${k}`, hash(v)]))) };
     const signature = [main.signature, ...frames.map(([, f]) => f.signature)].join('\n');
-    if (m.reason !== 'checkpoint' && line.last?.signature === signature) return;
+    const documents = [main.document, ...frames.map(([, f]) => f.document)].join('/');
+    if (m.reason !== 'checkpoint' && line.last?.signature === signature && line.documents === documents) return;
+    line.documents = documents;
     const id = 'st_' + hash([NORMALIZER, appId, signature]);
-    const values = markers.map((x) => x.slice(x.indexOf('=') + 1)).map((v) => safeKey(v) ?? 'private');
+    const values = markerNames(markers);
     const title = values.length ? values.join(' + ') : safeText(dialogs.at(-1)?.name || m.heading || main.heading || m.status, 60) || surface;
     if (!states.has(id)) states.set(id, { id, name: title, keys: values, basis: values.length ? 'declared' : 'observed', logical: values.length ? 'lg_' + hash([NORMALIZER, appId, markers]) : id, surface: safeUrl(main.url)?.replace(/^https?:\/\/[^/]+/, '') ?? surface, dialogs: dialogs.map((d) => safeText(d.name || d.region, 60)), visits: 0 });
     states.get(id).visits++;
-    const list = [...main.elements, ...frames.flatMap(([, f], i) => f.elements.map((e) => ({ ...e, uid: `f:${e.uid}`, parent: e.parent == null ? null : `f:${e.parent}`, part: e.part == null ? undefined : `f:${e.part}`, frame: i + 1 })))]
+    const list = [...main.elements, ...frames.flatMap(([, f], i) => f.elements.map((e) => ({ ...e, frame: i + 1 })))]
       .map((e) => ({ ...e, uid: String(e.uid), parent: e.parent == null ? null : String(e.parent), ...(e.part == null ? {} : { part: String(e.part) }), name: safeText(e.name, 100), key: safeKey(e.key) ?? undefined, ...(e.item != null ? (safeKey(e.item) ? { item: e.item } : { item: undefined, unsafeItem: true }) : {}) }));
     identify(list, appId, run);
     const total = list.length;
     if (list.length > o.maxElements) { list.sort((a, b) => (INTERACTIVE.has(a.role) ? 0 : ORDER[a.role] ?? 3) - (INTERACTIVE.has(b.role) ? 0 : ORDER[b.role] ?? 3)); list.length = o.maxElements; }
     const setId = 'se_' + hash(list);
     if (!sets.has(setId)) { sets.set(setId, list); bytes += JSON.stringify(list).length; }
-    const cause = m.cause?.action ? actions.findLast((a) => a.context === line.id && a.id.endsWith('/' + m.cause.action.id)) : null;
+    const cause = m.cause?.action ? actions.findLast((a) => a.id === `${line.id}/${m.cause.action.id}`) : null;
     const previous = line.last;
     const changed = previous ? [...new Set([...Object.keys(regions), ...Object.keys(previous.regions)])].filter((r) => regions[r] !== previous.regions[r]) : Object.keys(regions);
     const obs = {
@@ -136,14 +146,14 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
   async function picture(line, obs, frames) {
     if (images >= o.maxImages) { obs.imageNote = 'The image limit for this run was reached.'; return; }
     try {
-      const now = () => line.page.evaluate(() => window.__cv?.signature());
-      if (await now() !== obs.main) { obs.imageNote = 'This state passed before an image could be taken.'; return; }
+      const now = async () => (await Promise.all([line.page.mainFrame(), ...frames].map((frame) => frame.evaluate(() => window.__cv?.signature())))).join('\n');
+      if (await now() !== obs.signature) { obs.imageNote = 'This state passed before an image could be taken.'; return; }
       images++;
       const file = `states/${run}/${String(obs.n).padStart(3, '0')}.png`;
       fs.mkdirSync(folder, { recursive: true });
       const offsets = await Promise.all(frames.map(async (f) => { try { const b = await (await f.frameElement()).boundingBox(); const v = line.frames.get(f)?.view; return b && { x: b.x, y: b.y, width: b.width, height: b.height, scrollX: v?.scrollX ?? 0, scrollY: v?.scrollY ?? 0 }; } catch { return null; } }));
       await line.page.screenshot({ path: path.join(config.outDir, file), fullPage: false, animations: 'allow', timeout: 10000, mask: masks.map((s) => line.page.locator(s)) });
-      if (await now() !== obs.main) { fs.rmSync(path.join(config.outDir, file), { force: true }); obs.imageNote = 'The page changed while the image was taken, so it was not kept.'; return; }
+      if (await now() !== obs.signature) { fs.rmSync(path.join(config.outDir, file), { force: true }); obs.imageNote = 'The page changed while the image was taken, so it was not kept.'; return; }
       obs.image = file;
       // The image covers the viewport at this scroll position, in CSS pixels times the scale.
       obs.imageBox = { x: obs.view.scrollX, y: obs.view.scrollY, width: obs.view.width, height: obs.view.height, scale: obs.view.scale };
@@ -171,18 +181,24 @@ export function createRecorder(config, { subject, name, appId, app, options, mas
     },
     /** The observation that describes the page now, taking a fresh look first. */
     async current(page) {
-      await page.evaluate(() => window.__cv?.flush()).catch(() => {});
+      const signature = await page.evaluate(() => window.__cv?.flush()).catch(() => null);
       const line = contexts.get(page);
       await line?.queue;
-      return line?.last ?? null;
+      return !signature || line?.incomplete || line?.last?.main !== signature ? null : line.last;
     },
     /** Wait until a named state is showing. Having been there earlier does not count. */
     async waitForState(page, wanted, deadline = o.readyMs) {
       const end = Date.now() + deadline;
       for (;;) {
         const now = await this.current(page);
-        const state = now && states.get(now.state);
-        if (state && (state.keys.includes(wanted) || state.name === wanted)) return { ok: true, observation: now.n };
+        // Read the DOM independently of the retention policy. A saved visit may
+        // have been superseded while its image was being captured.
+        const frames = page.frames().filter((f) => f === page.mainFrame() || origins.includes(URL.parse(f.url())?.origin));
+        const live = await Promise.all(frames.map((f) => f.evaluate(() => window.__cv?.live()).catch(() => null)));
+        if (!live.length || live.some((x) => !x || x.capped)) return { unavailable: true };
+        const keys = markerNames(live.flatMap((x) => x.markers));
+        const state = { keys, name: keys.length ? keys.join(' + ') : safeText(live[0].title, 60) };
+        if (state.keys.includes(wanted) || state.name === wanted) return { ok: true, observation: now?.n };
         if (Date.now() >= end) return { ok: false, saw: state?.name ?? null, earlier: observations.some((x) => { const s = states.get(x.state); return s.keys.includes(wanted) || s.name === wanted; }) };
         await new Promise((r) => setTimeout(r, 40));
       }

@@ -4,6 +4,8 @@ All notable changes to Clear View. The format follows [Keep a Changelog](https:/
 
 ## Unreleased
 
+- Fixed masked headings and SVG titles appearing in state labels. State checks now use live evidence after recording limits. Embedded controls retain separate identities across frames and reloads, and label changes update the inspector.
+
 - Added state recording: `flows --observe`, `capture --observe` and `observe` in the config keep every state behind one address, with its controls, images and what led to it. See [docs/states.md](docs/states.md).
 - Added a States view with an element inspector, notes that stay with a control, and comparison with an earlier recording.
 - Added `project diagnose`, `states`, `elements`, `transitions` and `compare`, with the same answers in the CLI, the gallery and MCP.

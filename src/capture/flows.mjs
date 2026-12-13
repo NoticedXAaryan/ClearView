@@ -142,7 +142,12 @@ async function runFlow(browser, config, flow, scenario, watch) {
     const stateChecks = [];
     for (const e of wanted.filter((x) => x.state)) {
       const r = recorder ? await recorder.waitForState(target, e.state, e.withinMs) : null;
-      stateChecks.push({ label: e.label ?? `State "${e.state}"`, kind: 'state', outcome: !r ? 'unavailable' : r.ok ? 'passed' : 'failed', detail: !r ? 'State observation is off for this journey' : r.ok ? 'This state is showing' : `The page shows "${r.saw ?? 'an unknown state'}"${r.earlier ? '. The expected state appeared earlier and has gone' : ''}`, atMs: elapsedMs, expected: { state: e.state } });
+      const unavailable = !r || r.unavailable;
+      const detail = !r ? 'State observation is off for this journey'
+        : r.unavailable ? 'The current state could not be inspected'
+          : r.ok ? 'This state is showing'
+            : `The page shows "${r.saw ?? 'an unknown state'}"${r.earlier ? '. The expected state appeared earlier and has gone' : ''}`;
+      stateChecks.push({ label: e.label ?? `State "${e.state}"`, kind: 'state', outcome: unavailable ? 'unavailable' : r.ok ? 'passed' : 'failed', detail, atMs: elapsedMs, expected: { state: e.state } });
     }
     const checks = [...stateChecks, ...await stepChecks(target, wanted.filter((x) => !x.state), recent, operations, elapsedMs)];
     const seen = recorder ? await recorder.current(target) : null;
